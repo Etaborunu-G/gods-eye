@@ -1,0 +1,7 @@
+{
+    "satellite_count": 10,
+    "aircraft_count": 20,
+    "ship_count": 15,
+    "update_interval_ms": 1000,
+    "random_seed": 42
+}
