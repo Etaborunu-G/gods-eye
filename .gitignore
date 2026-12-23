@@ -83,3 +83,7 @@ tmp/
 temp/
 *.tmp
 *.bak
+
+# C++ simulator build artifacts
+/spacecraft/build/
+/spacecraft/build-*/
