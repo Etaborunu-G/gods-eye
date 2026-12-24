@@ -18,6 +18,7 @@ add_library(simulator_core
     src/telemetry.cpp
     src/simulator.cpp
     src/config.cpp
+    src/protocol.cpp
 )
 
 target_include_directories(simulator_core PUBLIC
@@ -71,4 +72,24 @@ if(BUILD_TESTING)
     )
 
     add_test(NAME SimulatorTests COMMAND test_simulator)
+
+    add_executable(test_protocol
+    tests/test_protocol.cpp
+    )
+
+    target_link_libraries(test_protocol
+    PRIVATE
+        simulator_core
+        nlohmann_json::nlohmann_json
+    )
+
+    target_compile_definitions(test_protocol
+        PRIVATE
+            TELEMETRY_VECTOR_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../protocol/test_vectors/telemetry_v1.json"
+    )
+
+    add_test(
+        NAME ProtocolTests
+        COMMAND test_protocol
+    )
 endif()

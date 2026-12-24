@@ -6,11 +6,13 @@ on:
     paths:
       - 'spacecraft/**'
       - '.github/workflows/spacecraft-ci.yml'
+      - 'protocol/**'
 
   pull_request:
     paths:
       - 'spacecraft/**'
       - '.github/workflows/spacecraft-ci.yml'
+      - 'protocol/**'
 
   workflow_dispatch:
 
