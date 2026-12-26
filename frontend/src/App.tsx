@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import Globe from './components/globe/Globe'
 const modes = ["Explore", "Space", "Flights", "Marine"] as const;
 const modeDescriptions = {
   Explore: "Global situational overview",
@@ -141,22 +142,7 @@ function App() {
       </header>
 
       <section className="globe-placeholder" aria-label="3D Earth viewport">
-        <div className="earth-preview" aria-hidden="true">
-          <div className="earth-glow" />
-          <div className="earth-surface" />
-        </div>
-
-        <div className="hero-content">
-          <p className="hero-kicker">GLOBAL PERSPECTIVE. A SAFER TOMORROW.</p>
-
-          <h2>GOD'S EYE</h2>
-
-          <p className="hero-subtitle">3D EARTH INTERFACE</p>
-
-          <p className="hero-status">
-            Earth visualization system initializing in M1.
-          </p>
-        </div>
+        <Globe />
 
         <div className="coordinate-hud glass">
           <div className="hud-value">

@@ -1,0 +1,49 @@
+
+.globe-wrapper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  overflow: hidden;
+  background: #050912;
+}
+
+.globe-container {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.globe-container .cesium-viewer {
+  width: 100%;
+  height: 100%;
+}
+
+.globe-container .cesium-viewer-toolbar {
+  top: 120px;
+  right: 24px;
+}
+
+.globe-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: #fca5a5;
+  background: #050912;
+  text-align: center;
+}
+
+@media (max-width: 700px) {
+  .globe-container .cesium-viewer-toolbar {
+    top: 92px;
+    right: 12px;
+  }
+
+  .globe-container .cesium-viewer-bottom {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+}

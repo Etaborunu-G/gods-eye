@@ -4,6 +4,7 @@ import App from "./App";
 import "./styles/tokens.css";
 import "./styles/glass.css";
 import "./styles.css";
+import "cesium/Build/Cesium/Widgets/widgets.css";
 
 const rootElement = document.getElementById("root");
 
