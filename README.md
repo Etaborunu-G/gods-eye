@@ -76,3 +76,41 @@ If a real secret is ever committed, it must be treated as compromised and rotate
 ## Status
 
 God's Eye is currently in its foundation stage. Functional tracking features begin after M0.
+
+
+## Telemetry Pipeline
+
+God's Eye includes a functional cross-language
+telemetry pipeline connecting a C++20 simulator
+to a Python FastAPI backend.
+
+The simulator generates satellite, aircraft,
+and maritime telemetry and transmits it using
+a custom versioned binary protocol over UDP.
+
+### Current Capabilities
+
+- 45 simulated objects by default.
+- Configurable simulation capacity.
+- Binary serialization and deserialization.
+- Cross-language protocol interoperability.
+- UDP transmission and reception.
+- Timestamp-based telemetry consistency.
+- Thread-safe in-memory telemetry storage.
+- REST API retrieval and filtering.
+- Automated cross-language integration testing.
+
+### Testing
+
+- 84 Python tests.
+- 4 C++ test suites.
+- 7 frontend tests.
+- Automated GitHub Actions workflows.
+
+For setup instructions, architecture details,
+testing procedures and current limitations,
+see the
+[Telemetry Integration Guide](docs/telemetry-integration.md).
+
+For binary packet specifications, see the
+[Telemetry Protocol Specification](protocol/specification/telemetry-v1.md).
