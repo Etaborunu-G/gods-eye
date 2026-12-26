@@ -1,0 +1,23 @@
+
+{
+    "protocol_version": 1,
+    "description": "Reference telemetry packet for cross-language testing",
+    "vectors": [
+        {
+            "name": "standard_satellite",
+            "sequence_number": 72623859790382856,
+            "telemetry": {
+                "object_id": "SAT-001",
+                "object_type": "satellite",
+                "timestamp": "2026-01-01T00:00:00Z",
+                "latitude": 45.0,
+                "longitude": -78.0,
+                "altitude_m": 400000.0,
+                "speed_mps": 7500.0,
+                "heading_deg": 90.0
+            },
+            "expected_packet_size": 72,
+            "expected_hex": "474f44530101003801020304050607080000019b76daa8004046800000000000c05380000000000041186a000000000040bd4c00000000004056800000000000075341542d303031"
+        }
+    ]
+}

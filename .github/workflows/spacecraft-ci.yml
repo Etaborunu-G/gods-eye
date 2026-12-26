@@ -6,11 +6,13 @@ on:
     paths:
       - 'spacecraft/**'
       - '.github/workflows/spacecraft-ci.yml'
+      - 'protocol/**'
 
   pull_request:
     paths:
       - 'spacecraft/**'
       - '.github/workflows/spacecraft-ci.yml'
+      - 'protocol/**'
 
   workflow_dispatch:
 
@@ -33,7 +35,8 @@ jobs:
             g++ \
             cmake \
             ninja-build \
-            nlohmann-json3-dev
+            nlohmann-json3-dev \
+            libboost-dev
 
       - name: Configure CMake
         run: |
@@ -70,6 +73,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-nlohmann-json
+            mingw-w64-ucrt-x86_64-boost
 
       - name: Configure CMake
         run: |

@@ -1,0 +1,125 @@
+
+name: Cross-Language Integration CI
+
+on:
+  push:
+    paths:
+      - "spacecraft/**"
+      - "backend/**"
+      - "protocol/**"
+      - ".github/workflows/integration-ci.yml"
+
+  pull_request:
+    paths:
+      - "spacecraft/**"
+      - "backend/**"
+      - "protocol/**"
+      - ".github/workflows/integration-ci.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: C++ and Python Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install C++ dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            g++ \
+            cmake \
+            ninja-build \
+            nlohmann-json3-dev \
+            libboost-dev
+
+      - name: Configure C++ simulator
+        run: |
+          cmake -S spacecraft \
+            -B spacecraft/build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON
+
+      - name: Build C++ simulator
+        run: |
+          cmake --build spacecraft/build --parallel
+
+      - name: Run C++ tests
+        run: |
+          ctest \
+            --test-dir spacecraft/build \
+            --output-on-failure
+
+      - name: Verify simulator executable
+        run: |
+          test -x spacecraft/build/gods_eye_simulator
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+
+      - name: Run complete backend test suite
+        working-directory: backend
+        env:
+          GODS_EYE_SIMULATOR_PATH: ${{ github.workspace }}/spacecraft/build/gods_eye_simulator
+        run: |
+          python -m pytest -v \
+            --junitxml=test-results.xml
+
+      - name: Verify end-to-end tests were executed
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("test-results.xml").getroot()
+
+          tests = [
+              case
+              for case in root.iter("testcase")
+              if case.get("classname", "").endswith(
+                  "test_end_to_end"
+              )
+          ]
+
+          assert len(tests) == 12, (
+              f"Expected 12 end-to-end tests, "
+              f"found {len(tests)}"
+          )
+
+          for case in tests:
+              assert case.find("skipped") is None, (
+                  f"Skipped test: {case.get('name')}"
+              )
+              assert case.find("failure") is None
+              assert case.find("error") is None
+
+          print("All 12 end-to-end tests passed.")
+          PY
+
+      - name: Upload integration test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-results
+          path: backend/test-results.xml
+          retention-days: 14
+          if-no-files-found: warn

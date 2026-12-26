@@ -14,19 +14,34 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Simulator core library
 find_package(nlohmann_json CONFIG REQUIRED)
+find_package(Boost CONFIG REQUIRED)
+find_package(Threads REQUIRED)
 add_library(simulator_core
     src/telemetry.cpp
     src/simulator.cpp
     src/config.cpp
+    src/protocol.cpp
+    src/udp_transmitter.cpp
 )
 
 target_include_directories(simulator_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-target_link_libraries(simulator_core PRIVATE
-    nlohmann_json::nlohmann_json
+target_link_libraries(simulator_core
+    PRIVATE
+        nlohmann_json::nlohmann_json
+        Boost::headers
+        Threads::Threads
 )
+
+if(WIN32)
+    target_link_libraries(simulator_core
+        PRIVATE
+            ws2_32
+            mswsock
+    )
+endif()
 
 # Compiler warnings
 if(MSVC)
@@ -71,4 +86,53 @@ if(BUILD_TESTING)
     )
 
     add_test(NAME SimulatorTests COMMAND test_simulator)
+
+    add_executable(test_protocol
+    tests/test_protocol.cpp
+    )
+
+    target_link_libraries(test_protocol
+    PRIVATE
+        simulator_core
+        nlohmann_json::nlohmann_json
+    )
+
+    target_compile_definitions(test_protocol
+        PRIVATE
+            TELEMETRY_VECTOR_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../protocol/test_vectors/telemetry_v1.json"
+    )
+
+    add_test(
+        NAME ProtocolTests
+        COMMAND test_protocol
+    )
+
+    add_executable(test_udp_transmitter
+    tests/test_udp_transmitter.cpp
+    )
+
+    target_link_libraries(test_udp_transmitter
+        PRIVATE
+            simulator_core
+            Boost::headers
+            Threads::Threads
+    )
+
+    if(WIN32)
+        target_link_libraries(test_udp_transmitter
+            PRIVATE
+                ws2_32
+                mswsock
+        )
+    endif()
+
+    add_test(
+        NAME UdpTransmitterTests
+        COMMAND test_udp_transmitter
+    )
+
+    set_tests_properties(
+        UdpTransmitterTests
+        PROPERTIES TIMEOUT 15
+    )
 endif()

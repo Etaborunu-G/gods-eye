@@ -4,10 +4,12 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-foundation.yml'
+      - 'protocol/**'
   pull_request:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-foundation.yml'
+      - 'protocol/**'
 permissions:
   contents: read
 jobs:
