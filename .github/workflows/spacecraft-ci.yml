@@ -35,7 +35,7 @@ jobs:
             g++ \
             cmake \
             ninja-build \
-            nlohmann-json3-dev
+            nlohmann-json3-dev \
             libboost-dev
 
       - name: Configure CMake
