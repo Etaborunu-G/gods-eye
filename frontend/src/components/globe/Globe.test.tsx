@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import Globe from './Globe'
 
 const cesium = vi.hoisted(() => {
   const globe = { show: true, enableLighting: false }
   const frame = { callback: undefined as (() => void) | undefined }
+  const geography = { show: false }
   const sky = { isDestroyed: vi.fn(() => false), destroy: vi.fn() }
   const viewer = {
     camera: {
@@ -15,6 +16,7 @@ const cesium = vi.hoisted(() => {
       rightWC: { x: 1, y: 0, z: 0 },
       upWC: { x: 0, y: 1, z: 0 },
     },
+    dataSources: { add: vi.fn(async (source: unknown) => source) },
     imageryLayers: { addImageryProvider: vi.fn() },
     terrainProvider: {} as unknown,
     scene: {
@@ -31,7 +33,8 @@ const cesium = vi.hoisted(() => {
   }
 
   return {
-    viewer, frame, sky,
+    viewer, frame, sky, geography,
+    createGeography: vi.fn(() => geography),
     enhanceSky: vi.fn(),
     ion: { defaultAccessToken: '' },
     localImagery: vi.fn(),
@@ -80,6 +83,7 @@ vi.mock('cesium', () => ({
 }))
 
 vi.mock('./spaceSky', () => ({ createEnhancedSkyBox: cesium.enhanceSky }))
+vi.mock('./geographyLayer', () => ({ createGeographyLayer: cesium.createGeography }))
 
 function zoom(height: number) {
   cesium.viewer.camera.positionCartographic.height = height
@@ -94,6 +98,7 @@ describe('Globe imagery and terrain', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     cesium.ion.defaultAccessToken = ''
+    cesium.geography.show = false
     cesium.localImagery.mockResolvedValue({})
     cesium.worldImagery.mockResolvedValue(imagery)
     cesium.worldTerrain.mockResolvedValue(terrain)
@@ -180,7 +185,7 @@ describe('Globe imagery and terrain', () => {
     expect(cesium.viewer.terrainProvider).not.toBe(terrain)
   })
 
-  it('uses enhanced sky and directional lighting only for orbital Explore', async () => {
+  it('uses enhanced sky and orbital directional lighting in Explore and tracking modes', async () => {
     const { rerender } = render(<Globe />)
     await waitFor(() => {
       expect(screen.getByLabelText('Interactive 3D Earth'))
@@ -193,7 +198,19 @@ describe('Globe imagery and terrain', () => {
     expect(cesium.viewer.scene.globe.enableLighting).toBe(true)
     rerender(<Globe isExploreMode={false} />)
     zoom(2_000_000)
+    expect(cesium.viewer.scene.globe.enableLighting).toBe(true)
+    zoom(300_000)
     expect(cesium.viewer.scene.globe.enableLighting).toBe(false)
+  })
+
+  it('shows geographic details in Explore even without a token, and hides them in tracking modes', () => {
+    const { rerender } = render(<Globe />)
+    expect(cesium.viewer.dataSources.add).toHaveBeenCalledWith(cesium.geography)
+    expect(cesium.geography.show).toBe(true)
+    rerender(<Globe isExploreMode={false} />)
+    expect(cesium.geography.show).toBe(false)
+    rerender(<Globe isExploreMode />)
+    expect(cesium.geography.show).toBe(true)
   })
 
   it('loads Google 3D tiles only in Explore and hides them before showing tracking terrain', async () => {
@@ -214,10 +231,20 @@ describe('Globe imagery and terrain', () => {
     expect(cesium.photorealisticTiles).toHaveBeenCalledTimes(1)
     expect(cesium.viewer.scene.globe.show).toBe(false)
     expect(tileset.show).toBe(true)
+    expect(cesium.geography.show).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show map labels' }))
+    expect(tileset.show).toBe(false)
+    expect(cesium.geography.show).toBe(true)
+    expect(cesium.viewer.scene.globe.show).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Show 3D imagery' }))
+    expect(tileset.show).toBe(true)
+    expect(cesium.geography.show).toBe(false)
 
     zoom(800_000)
     expect(tileset.show).toBe(true)
     zoom(1_100_000)
+    expect(cesium.geography.show).toBe(true)
     expect(tileset.show).toBe(false)
     expect(cesium.viewer.scene.globe.show).toBe(true)
     zoom(300_000)
@@ -226,6 +253,7 @@ describe('Globe imagery and terrain', () => {
 
     rerender(<Globe isExploreMode={false} />)
     expect(tileset.show).toBe(false)
+    expect(cesium.geography.show).toBe(false)
     expect(cesium.viewer.scene.globe.show).toBe(true)
     expect(screen.getByLabelText('Interactive 3D Earth'))
       .toHaveAttribute('data-rendering-mode', 'terrain')
@@ -251,6 +279,7 @@ describe('Globe imagery and terrain', () => {
     })
     expect(cesium.viewer.scene.globe.show).toBe(true)
     expect(cesium.viewer.scene.primitives.add).not.toHaveBeenCalled()
+    expect(cesium.geography.show).toBe(true)
     expect(screen.getByLabelText('Interactive 3D Earth'))
       .toHaveAttribute('data-rendering-mode', 'terrain')
   })
