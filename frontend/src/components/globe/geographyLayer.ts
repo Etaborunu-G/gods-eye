@@ -10,10 +10,11 @@ import {
   PolylineDashMaterialProperty,
 } from 'cesium'
 import { boundaries, cities, countries } from './geographyData'
+import { administrativeBoundaries } from './administrativeBoundaries'
 
 // More labels become visible as the camera approaches. These are distances
 // from each label, not fixed screen coordinates, so the globe can rotate freely.
-const COUNTRY_DISTANCE = [40_000_000, 40_000_000, 40_000_000, 14_000_000, 6_000_000, 3_000_000, 1_600_000, 600_000]
+const COUNTRY_DISTANCE = [8_000_000, 8_000_000, 8_000_000, 7_000_000, 4_000_000, 2_500_000, 1_400_000, 600_000]
 const CITY_DISTANCE = [5_000_000, 3_200_000, 2_000_000, 1_300_000, 750_000, 500_000, 500_000, 400_000, 350_000]
 
 export function createGeographyLayer(): CustomDataSource {
@@ -37,6 +38,22 @@ export function createGeographyLayer(): CustomDataSource {
         material: uncertain
           ? new PolylineDashMaterialProperty({ color: uncertainColor, dashLength: 12 })
           : borderColor,
+      },
+    })
+  }
+
+  // First-order regional boundaries are thinner and only visible closer
+  // to the surface. This fallback does not claim worldwide admin-1 coverage.
+  const regionColor = Color.fromBytes(208, 222, 237, 135)
+  for (const [index, [, coordinates]] of administrativeBoundaries.entries()) {
+    entities.add({
+      id: `admin1-${index}`,
+      polyline: {
+        positions: Cartesian3.fromDegreesArray(coordinates),
+        width: 1,
+        clampToGround: true,
+        material: regionColor,
+        distanceDisplayCondition: new DistanceDisplayCondition(0, 1_800_000),
       },
     })
   }
