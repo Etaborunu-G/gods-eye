@@ -10,15 +10,21 @@ import {
   IonImageryProvider,
   SkyBox,
   SkyAtmosphere,
+  DirectionalLight,
   createGooglePhotorealistic3DTileset,
   type Cesium3DTileset,
   createWorldTerrainAsync,
 } from 'cesium'
 
 import './Globe.css'
+import { createEnhancedSkyBox } from './spaceSky'
 
 // Sentinel-2 is the non-Bing imagery source for the tracking globe.
 const SENTINEL_2_ASSET_ID = 3954
+// Keep orbital lighting at a distance and photorealistic city rendering
+// nearer the surface. Hysteresis avoids rapid switching around the threshold.
+const ENTER_PHOTOREALISTIC_HEIGHT = 600_000
+const EXIT_PHOTOREALISTIC_HEIGHT = 900_000
 
 function getIonToken(): string | undefined {
   const token = import.meta.env.VITE_CESIUM_ION_TOKEN?.trim()
@@ -36,10 +42,13 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
   const viewerRef = useRef<Viewer | null>(null)
   const tilesetRef = useRef<Cesium3DTileset | null>(null)
   const exploreModeRef = useRef(isExploreMode)
+  const closeRangeRef = useRef(false)
   const photorealisticRequestStarted = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [imagerySource, setImagerySource] = useState<'local' | 'sentinel-2'>('local')
   const [terrainSource, setTerrainSource] = useState<'ellipsoid' | 'ion'>('ellipsoid')
+  const [isCloseRange, setIsCloseRange] = useState(false)
+  const [skyStyle, setSkyStyle] = useState<'catalogue' | 'enhanced'>('catalogue')
   const [renderingMode, setRenderingMode] = useState<'terrain' | 'photorealistic'>('terrain')
 
   useEffect(() => {
@@ -49,10 +58,12 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
 
     let viewer: Viewer | undefined
     let disposed = false
+    let removePreUpdate: (() => void) | undefined
 
     try {
       // Start with bundled imagery and an ellipsoid so Earth remains
       // available even without a Cesium ion token or network connection.
+      const catalogueSky = SkyBox.createEarthSkyBox()
       viewer = new Viewer(container, {
         animation: false,
         timeline: false,
@@ -64,7 +75,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
         fullscreenButton: false,
         selectionIndicator: false,
         infoBox: false,
-        skyBox: SkyBox.createEarthSkyBox(),
+        skyBox: catalogueSky,
         skyAtmosphere: new SkyAtmosphere(),
 
         baseLayer: ImageryLayer.fromProviderAsync(
@@ -93,13 +104,74 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
         ),
       })
 
+      const activeViewer = viewer
+      const isActive = () => !disposed && !activeViewer.isDestroyed()
+
+      // Give the original catalogue softer stars and subtle galactic haze.
+      // If image processing is unavailable, the native skybox stays visible.
+      void createEnhancedSkyBox(catalogueSky).then(enhanced => {
+        if (!isActive()) {
+          if (!enhanced.isDestroyed()) enhanced.destroy()
+          return
+        }
+        activeViewer.scene.skyBox = enhanced
+        if (!catalogueSky.isDestroyed()) catalogueSky.destroy()
+        setSkyStyle('enhanced')
+        activeViewer.scene.requestRender()
+      }).catch(() => {
+        if (isActive()) console.warn("[God's Eye] Enhanced sky unavailable; using catalogue sky.")
+      })
+
+      // Artistic directional lighting follows the camera, consistently
+      // placing the bright side toward the upper left. It is NOT a live
+      // solar day/night terminator or an astronomical observation.
+      const scene = activeViewer.scene
+      const defaultLight = scene.light
+      const orbitLight = new DirectionalLight({ direction: new Cartesian3(1, 0, 0) })
+
+      const updateOrbit = () => {
+        const camera = activeViewer.camera
+        const height = camera.positionCartographic.height
+        const close = closeRangeRef.current
+          ? height < EXIT_PHOTOREALISTIC_HEIGHT
+          : height <= ENTER_PHOTOREALISTIC_HEIGHT
+
+        if (close !== closeRangeRef.current) {
+          closeRangeRef.current = close
+          setIsCloseRange(close)
+        }
+
+        const globe = scene.globe
+        if (!globe) return
+        const lit = exploreModeRef.current && !close && globe.show
+
+        globe.enableLighting = lit
+        globe.dynamicAtmosphereLighting = true
+        globe.dynamicAtmosphereLightingFromSun = false
+        globe.showGroundAtmosphere = true
+        globe.lightingFadeOutDistance = 1_000_000
+        globe.lightingFadeInDistance = 4_000_000
+        scene.light = lit ? orbitLight : defaultLight
+
+        if (lit) {
+          const direction = camera.directionWC
+          const right = camera.rightWC
+          const up = camera.upWC
+          const target = orbitLight.direction
+          target.x = direction.x + 0.85 * right.x - 0.25 * up.x
+          target.y = direction.y + 0.85 * right.y - 0.25 * up.y
+          target.z = direction.z + 0.85 * right.z - 0.25 * up.z
+          Cartesian3.normalize(target, target)
+        }
+      }
+
+      updateOrbit()
+      removePreUpdate = scene.preUpdate.addEventListener(updateOrbit)
+
       const token = getIonToken()
 
       if (token) {
         Ion.defaultAccessToken = token
-
-        const activeViewer = viewer
-        const isActive = () => !disposed && !activeViewer.isDestroyed()
 
         // Keep NaturalEarthII underneath the Sentinel-2 imagery as a fallback.
         // Do not use Bing imagery in the tracking platform.
@@ -116,7 +188,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
           console.warn('[God\'s Eye] Sentinel-2 imagery unavailable; using local imagery.')
         })
 
-        void createWorldTerrainAsync().then((provider) => {
+        void createWorldTerrainAsync({ requestVertexNormals: true }).then((provider) => {
           if (!isActive()) return
 
           activeViewer.terrainProvider = provider
@@ -141,6 +213,8 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
 
     return () => {
       disposed = true
+      removePreUpdate?.()
+      closeRangeRef.current = false
       tilesetRef.current = null
       photorealisticRequestStarted.current = false
 
@@ -158,9 +232,13 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
     exploreModeRef.current = isExploreMode
     const viewer = viewerRef.current
     const tileset = tilesetRef.current
-    if (!viewer || viewer.isDestroyed() || !viewer.scene.globe || !tileset) return
+    if (!viewer || viewer.isDestroyed() || !viewer.scene.globe) return
+    if (!tileset) {
+      viewer.scene.requestRender()
+      return
+    }
 
-    if (isExploreMode) {
+    if (isExploreMode && isCloseRange) {
       viewer.scene.globe.show = false
       tileset.show = true
       setRenderingMode('photorealistic')
@@ -170,13 +248,13 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
       setRenderingMode('terrain')
     }
     viewer.scene.requestRender()
-  }, [isExploreMode])
+  }, [isExploreMode, isCloseRange])
 
   useEffect(() => {
     // Explicit opt-in protects the owner's Cesium ion usage quota.
     const enabled = import.meta.env.VITE_ENABLE_PHOTOREALISTIC_3D === 'true'
     const viewer = viewerRef.current
-    if (!enabled || !getIonToken() || !isExploreMode || !viewer ||
+    if (!enabled || !getIonToken() || !isExploreMode || !isCloseRange || !viewer ||
         viewer.isDestroyed() || !viewer.scene.globe ||
         photorealisticRequestStarted.current) return
 
@@ -184,7 +262,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
     // extra provider request. Only request once per mounted viewer.
     const timer = window.setTimeout(() => {
       if (viewerRef.current !== viewer || viewer.isDestroyed() ||
-          !exploreModeRef.current || photorealisticRequestStarted.current) return
+          !exploreModeRef.current || !closeRangeRef.current || photorealisticRequestStarted.current) return
 
       photorealisticRequestStarted.current = true
 
@@ -204,7 +282,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
         viewer.scene.primitives.add(tileset)
         tilesetRef.current = tileset
 
-        if (exploreModeRef.current) {
+        if (exploreModeRef.current && closeRangeRef.current) {
           viewer.scene.globe.show = false
           tileset.show = true
           setRenderingMode('photorealistic')
@@ -219,7 +297,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
     }, 0)
 
     return () => window.clearTimeout(timer)
-  }, [isExploreMode])
+  }, [isExploreMode, isCloseRange])
 
   return (
     <div className="globe-wrapper">
@@ -230,6 +308,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
         data-imagery-source={imagerySource}
         data-terrain-source={terrainSource}
         data-rendering-mode={renderingMode}
+        data-sky-style={skyStyle}
       />
 
       {error && (
