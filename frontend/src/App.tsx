@@ -142,7 +142,7 @@ function App() {
       </header>
 
       <section className="globe-placeholder" aria-label="3D Earth viewport">
-        <Globe />
+        <Globe isExploreMode={activeMode === "Explore"} />
 
         <div className="coordinate-hud glass">
           <div className="hud-value">
