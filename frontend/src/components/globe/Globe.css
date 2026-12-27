@@ -26,23 +26,6 @@
   right: 24px;
 }
 
-.globe-map-toggle {
-  position: absolute;
-  top: 164px;
-  right: 24px;
-  z-index: 2;
-  border-radius: 999px;
-  padding: 8px 12px;
-  color: #f5f7fa;
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-
-.globe-map-toggle:focus-visible {
-  outline: 2px solid #89bfff;
-  outline-offset: 2px;
-}
-
 .globe-error {
   position: absolute;
   inset: 0;
@@ -57,11 +40,6 @@
 @media (max-width: 700px) {
   .globe-container .cesium-viewer-toolbar {
     top: 92px;
-    right: 12px;
-  }
-
-  .globe-map-toggle {
-    top: 136px;
     right: 12px;
   }
 
