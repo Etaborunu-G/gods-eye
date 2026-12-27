@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { JulianDate, PolylineDashMaterialProperty } from 'cesium'
 import { boundaries, cities, countries } from './geographyData'
 import { createGeographyLayer } from './geographyLayer'
+import { administrativeBoundaries } from './administrativeBoundaries'
+import { mapDetailOpacity } from './mapDetailVisibility'
 
 describe('Natural Earth map details', () => {
+  it('fades map details at orbital distances without changing the base map', () => {
+    expect(mapDetailOpacity(24_000_000)).toBe(0)
+    expect(mapDetailOpacity(9_000_000)).toBeCloseTo(0.5)
+    expect(mapDetailOpacity(6_000_000)).toBe(1)
+    expect(mapDetailOpacity(300_000)).toBe(1)
+  })
   it('contains valid worldwide boundaries and named places', () => {
     expect(boundaries.length).toBeGreaterThan(300)
     expect(countries.length).toBeGreaterThan(170)
@@ -29,9 +37,13 @@ describe('Natural Earth map details', () => {
   it('builds ground-clamped boundaries and separate city and country entities', () => {
     const layer = createGeographyLayer()
     const now = JulianDate.now()
-    expect(layer.entities.values.length).toBe(boundaries.length + cities.length + countries.length)
+    expect(layer.entities.values.length).toBe(boundaries.length + administrativeBoundaries.length + cities.length + countries.length)
     const border = layer.entities.getById('boundary-0')
     expect(border?.polyline?.clampToGround?.getValue(now)).toBe(true)
+    const adminBoundary = layer.entities.getById('admin1-0')
+    expect(adminBoundary?.polyline?.clampToGround?.getValue(now)).toBe(true)
+    expect(adminBoundary?.polyline?.distanceDisplayCondition?.getValue(now).far).toBe(1_800_000)
+    expect(administrativeBoundaries.some(([country]) => country === 'Canada')).toBe(true)
     const disputedIndex = boundaries.findIndex(([uncertain]) => uncertain)
     expect(layer.entities.getById(`boundary-${disputedIndex}`)?.polyline?.material)
       .toBeInstanceOf(PolylineDashMaterialProperty)
