@@ -7,6 +7,7 @@ const cesium = vi.hoisted(() => {
   const globe = { show: true, enableLighting: false }
   const frame = { callback: undefined as (() => void) | undefined }
   const geography = { show: false }
+  const shadow = { isDestroyed: vi.fn(() => false), destroy: vi.fn() }
   const sky = { isDestroyed: vi.fn(() => false), destroy: vi.fn() }
   const viewer = {
     camera: {
@@ -33,7 +34,9 @@ const cesium = vi.hoisted(() => {
   }
 
   return {
-    viewer, frame, sky, geography,
+    viewer, frame, sky, geography, shadow,
+    createShadow: vi.fn(() => shadow),
+    updateShadow: vi.fn(),
     createGeography: vi.fn(() => geography),
     enhanceSky: vi.fn(),
     ion: { defaultAccessToken: '' },
@@ -84,6 +87,10 @@ vi.mock('cesium', () => ({
 
 vi.mock('./spaceSky', () => ({ createEnhancedSkyBox: cesium.enhanceSky }))
 vi.mock('./geographyLayer', () => ({ createGeographyLayer: cesium.createGeography }))
+vi.mock('./photorealisticShadow', () => ({
+  createPhotorealisticShadow: cesium.createShadow,
+  updatePhotorealisticShadow: cesium.updateShadow,
+}))
 
 function zoom(height: number) {
   cesium.viewer.camera.positionCartographic.height = height
@@ -97,6 +104,7 @@ describe('Globe imagery and terrain', () => {
   const labelsLayer = { show: false, alpha: 0 }
   const tileset = {
     show: false,
+    customShader: undefined as typeof cesium.shadow | undefined,
     isDestroyed: vi.fn(() => false),
     destroy: vi.fn(),
     imageryLayers: { addImageryProvider: vi.fn(() => labelsLayer) },
@@ -113,6 +121,7 @@ describe('Globe imagery and terrain', () => {
     cesium.enhanceSky.mockResolvedValue({ isDestroyed: vi.fn(() => false), destroy: vi.fn() })
     cesium.viewer.camera.positionCartographic.height = 24_000_000
     tileset.show = false
+    tileset.customShader = undefined
     labelsLayer.show = false
     labelsLayer.alpha = 0
     cesium.photorealisticTiles.mockResolvedValue(tileset)
@@ -241,6 +250,7 @@ describe('Globe imagery and terrain', () => {
     // At orbital height, the Google surface is visible but labels are hidden.
     expect(cesium.photorealisticTiles).toHaveBeenCalledTimes(1)
     expect(cesium.worldImagery).toHaveBeenCalledWith(3830185)
+    expect(tileset.customShader).toBe(cesium.shadow)
     expect(tileset.imageryLayers.addImageryProvider).toHaveBeenCalledWith(labelsProvider)
     expect(cesium.viewer.scene.globe.show).toBe(false)
     expect(tileset.show).toBe(true)
@@ -248,9 +258,11 @@ describe('Globe imagery and terrain', () => {
     expect(labelsLayer.show).toBe(false)
 
     zoom(9_000_000)
+    expect(cesium.updateShadow).toHaveBeenLastCalledWith(cesium.shadow, expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), z: expect.any(Number) }), 9_000_000)
     expect(labelsLayer.show).toBe(true)
     expect(labelsLayer.alpha).toBeCloseTo(0.5)
     zoom(300_000)
+    expect(cesium.updateShadow).toHaveBeenLastCalledWith(cesium.shadow, expect.any(Object), 300_000)
     expect(labelsLayer.alpha).toBe(1)
     expect(tileset.show).toBe(true)
     zoom(24_000_000)
@@ -274,6 +286,15 @@ describe('Globe imagery and terrain', () => {
     expect(tileset.show).toBe(true)
     expect(labelsLayer.show).toBe(true)
     expect(cesium.viewer.scene.globe.show).toBe(false)
+  })
+
+  it('destroys the owned shadow shader when the viewer unmounts', async () => {
+    vi.stubEnv('VITE_CESIUM_ION_TOKEN', 'test-only-token')
+    vi.stubEnv('VITE_ENABLE_PHOTOREALISTIC_3D', 'true')
+    const { unmount } = render(<Globe />)
+    await waitFor(() => expect(tileset.customShader).toBe(cesium.shadow))
+    unmount()
+    expect(cesium.shadow.destroy).toHaveBeenCalledTimes(1)
   })
 
   it('keeps a delayed Google labels layer hidden after changing to a tracking mode', async () => {
