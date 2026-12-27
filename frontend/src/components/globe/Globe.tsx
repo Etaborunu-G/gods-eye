@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Viewer,
   Cartesian3,
@@ -7,12 +7,18 @@ import {
   EllipsoidTerrainProvider,
   buildModuleUrl,
   Ion,
-  IonWorldImageryStyle,
-  createWorldImageryAsync,
+  IonImageryProvider,
+  SkyBox,
+  SkyAtmosphere,
+  createGooglePhotorealistic3DTileset,
+  type Cesium3DTileset,
   createWorldTerrainAsync,
 } from 'cesium'
 
 import './Globe.css'
+
+// Sentinel-2 is the non-Bing imagery source for the tracking globe.
+const SENTINEL_2_ASSET_ID = 3954
 
 function getIonToken(): string | undefined {
   const token = import.meta.env.VITE_CESIUM_ION_TOKEN?.trim()
@@ -25,12 +31,16 @@ function getIonToken(): string | undefined {
   return token
 }
 
-export default function Globe() {
+export default function Globe({ isExploreMode = true }: { isExploreMode?: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
+  const tilesetRef = useRef<Cesium3DTileset | null>(null)
+  const exploreModeRef = useRef(isExploreMode)
+  const photorealisticRequestStarted = useRef(false)
   const [error, setError] = useState<string | null>(null)
-  const [imagerySource, setImagerySource] = useState<'local' | 'ion'>('local')
+  const [imagerySource, setImagerySource] = useState<'local' | 'sentinel-2'>('local')
   const [terrainSource, setTerrainSource] = useState<'ellipsoid' | 'ion'>('ellipsoid')
+  const [renderingMode, setRenderingMode] = useState<'terrain' | 'photorealistic'>('terrain')
 
   useEffect(() => {
     const container = containerRef.current
@@ -54,6 +64,8 @@ export default function Globe() {
         fullscreenButton: false,
         selectionIndicator: false,
         infoBox: false,
+        skyBox: SkyBox.createEarthSkyBox(),
+        skyAtmosphere: new SkyAtmosphere(),
 
         baseLayer: ImageryLayer.fromProviderAsync(
           TileMapServiceImageryProvider.fromUrl(
@@ -69,11 +81,15 @@ export default function Globe() {
 
       viewerRef.current = viewer
 
+      // Sharpen the rendered scene on high-density displays without using
+      // the full native resolution of every high-DPI mobile screen.
+      viewer.resolutionScale = Math.min(1.5, Math.max(1, window.devicePixelRatio || 1))
+
       viewer.camera.setView({
         destination: Cartesian3.fromDegrees(
           -30,
           20,
-          22000000,
+          24000000,
         ),
       })
 
@@ -85,21 +101,19 @@ export default function Globe() {
         const activeViewer = viewer
         const isActive = () => !disposed && !activeViewer.isDestroyed()
 
-        // Keep NaturalEarthII underneath the aerial imagery as a fallback.
-        // Imagery and terrain load independently.
-        void createWorldImageryAsync({
-          style: IonWorldImageryStyle.AERIAL,
-        }).then((provider) => {
+        // Keep NaturalEarthII underneath the Sentinel-2 imagery as a fallback.
+        // Do not use Bing imagery in the tracking platform.
+        void IonImageryProvider.fromAssetId(SENTINEL_2_ASSET_ID).then((provider) => {
           if (!isActive()) return
 
           activeViewer.imageryLayers.addImageryProvider(provider)
-          setImagerySource('ion')
+          setImagerySource('sentinel-2')
           activeViewer.scene.requestRender()
         }).catch(() => {
           if (!isActive()) return
 
           // Do not log provider errors that could contain access-token URLs.
-          console.warn('[God\'s Eye] Cesium ion imagery unavailable; using local imagery.')
+          console.warn('[God\'s Eye] Sentinel-2 imagery unavailable; using local imagery.')
         })
 
         void createWorldTerrainAsync().then((provider) => {
@@ -127,6 +141,8 @@ export default function Globe() {
 
     return () => {
       disposed = true
+      tilesetRef.current = null
+      photorealisticRequestStarted.current = false
 
       if (viewer && !viewer.isDestroyed()) {
         viewer.destroy()
@@ -136,6 +152,75 @@ export default function Globe() {
     }
   }, [])
 
+  // Switch already-loaded map layers before paint. Google 3D content and
+  // the separate tracking globe must never be rendered together.
+  useLayoutEffect(() => {
+    exploreModeRef.current = isExploreMode
+    const viewer = viewerRef.current
+    const tileset = tilesetRef.current
+    if (!viewer || viewer.isDestroyed() || !viewer.scene.globe || !tileset) return
+
+    if (isExploreMode) {
+      viewer.scene.globe.show = false
+      tileset.show = true
+      setRenderingMode('photorealistic')
+    } else {
+      tileset.show = false
+      viewer.scene.globe.show = true
+      setRenderingMode('terrain')
+    }
+    viewer.scene.requestRender()
+  }, [isExploreMode])
+
+  useEffect(() => {
+    // Explicit opt-in protects the owner's Cesium ion usage quota.
+    const enabled = import.meta.env.VITE_ENABLE_PHOTOREALISTIC_3D === 'true'
+    const viewer = viewerRef.current
+    if (!enabled || !getIonToken() || !isExploreMode || !viewer ||
+        viewer.isDestroyed() || !viewer.scene.globe ||
+        photorealisticRequestStarted.current) return
+
+    // Defer one turn so a StrictMode setup/cleanup does not consume an
+    // extra provider request. Only request once per mounted viewer.
+    const timer = window.setTimeout(() => {
+      if (viewerRef.current !== viewer || viewer.isDestroyed() ||
+          !exploreModeRef.current || photorealisticRequestStarted.current) return
+
+      photorealisticRequestStarted.current = true
+
+      // No separate Google API key: CesiumJS uses the existing ion access.
+      // Geocoding is disabled, so no non-Google geocoder can be used.
+      void createGooglePhotorealistic3DTileset(
+        { onlyUsingWithGoogleGeocoder: true },
+        { showCreditsOnScreen: true, maximumScreenSpaceError: 16 },
+      ).then((tileset) => {
+        if (viewerRef.current !== viewer || viewer.isDestroyed() || !viewer.scene.globe) {
+          if (!tileset.isDestroyed()) tileset.destroy()
+          return
+        }
+
+        // Add hidden first, then switch the entire surface atomically.
+        tileset.show = false
+        viewer.scene.primitives.add(tileset)
+        tilesetRef.current = tileset
+
+        if (exploreModeRef.current) {
+          viewer.scene.globe.show = false
+          tileset.show = true
+          setRenderingMode('photorealistic')
+        }
+
+        viewer.scene.requestRender()
+      }).catch(() => {
+        if (viewerRef.current !== viewer || viewer.isDestroyed()) return
+
+        console.warn("[God's Eye] Photorealistic tiles unavailable; using the tracking globe.")
+      })
+    }, 0)
+
+    return () => window.clearTimeout(timer)
+  }, [isExploreMode])
+
   return (
     <div className="globe-wrapper">
       <div
@@ -144,6 +229,7 @@ export default function Globe() {
         aria-label="Interactive 3D Earth"
         data-imagery-source={imagerySource}
         data-terrain-source={terrainSource}
+        data-rendering-mode={renderingMode}
       />
 
       {error && (
