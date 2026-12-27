@@ -14,6 +14,7 @@ import {
   createGooglePhotorealistic3DTileset,
   type Cesium3DTileset,
   type CustomDataSource,
+  type CustomShader,
   createWorldTerrainAsync,
 } from 'cesium'
 
@@ -21,6 +22,7 @@ import './Globe.css'
 import { createEnhancedSkyBox } from './spaceSky'
 import { createGeographyLayer } from './geographyLayer'
 import { mapDetailOpacity } from './mapDetailVisibility'
+import { createPhotorealisticShadow, updatePhotorealisticShadow } from './photorealisticShadow'
 
 // Sentinel-2 is the non-Bing imagery source for the tracking globe.
 const SENTINEL_2_ASSET_ID = 3954
@@ -43,6 +45,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
   const tilesetRef = useRef<Cesium3DTileset | null>(null)
+  const photorealisticShadowRef = useRef<CustomShader | null>(null)
   const geographyRef = useRef<CustomDataSource | null>(null)
   const googleLabelsRef = useRef<ImageryLayer | null>(null)
   const googleLabelsRequestStarted = useRef(false)
@@ -148,7 +151,8 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
         }
 
         // Apply orbital lighting to the scene. The terrain globe responds
-        // directly; photorealistic tiles may have baked/unlit materials.
+        // directly. An independent material shader supplies the matching
+        // directional shadow for baked/unlit photorealistic tiles.
         const lit = height > 1_000_000
 
         globe.enableLighting = lit && globe.show
@@ -168,6 +172,10 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
           target.y = direction.y + 0.85 * right.y - 0.25 * up.y
           target.z = direction.z + 0.85 * right.z - 0.25 * up.z
           Cartesian3.normalize(target, target)
+        }
+        const shadow = photorealisticShadowRef.current
+        if (shadow && tilesetRef.current?.show) {
+          updatePhotorealisticShadow(shadow, orbitLight.direction, height)
         }
       }
 
@@ -235,6 +243,8 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
     return () => {
       disposed = true
       removePreUpdate?.()
+      const shadow = photorealisticShadowRef.current
+      photorealisticShadowRef.current = null
       tilesetRef.current = null
       geographyRef.current = null
       googleLabelsRef.current = null
@@ -245,6 +255,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
         viewer.destroy()
       }
 
+      if (shadow && !shadow.isDestroyed()) shadow.destroy()
       viewerRef.current = null
     }
   }, [])
@@ -307,6 +318,15 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
 
         // Add hidden first, then switch the entire surface atomically.
         tileset.show = false
+        // The Google tile textures remain exactly as provided. The shader
+        // only shades their rendered material, using the existing light.
+        try {
+          const shadow = createPhotorealisticShadow()
+          tileset.customShader = shadow
+          photorealisticShadowRef.current = shadow
+        } catch {
+          console.warn("[God's Eye] Photorealistic orbital shadow unavailable.")
+        }
         viewer.scene.primitives.add(tileset)
         tilesetRef.current = tileset
 
