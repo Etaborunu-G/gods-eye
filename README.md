@@ -75,8 +75,11 @@ If a real secret is ever committed, it must be treated as compromised and rotate
 
 ## Earth imagery and terrain
 
-The globe uses Cesium's built-in star map and atmosphere with bundled
-NaturalEarthII imagery and ellipsoid terrain as the no-token fallback.
+The globe enhances Cesium's bundled star map with a subtle procedural dust band
+and softened stars, falling back to the original skybox if processing fails.
+Orbital Explore uses camera-relative directional lighting and atmospheric
+shading for depth, not a physically timed day/night or eclipse simulation.
+Bundled NaturalEarthII imagery and ellipsoid terrain remain the no-token fallback.
 For tracking, it upgrades to Sentinel-2 imagery (ion asset 3954) and
 Cesium World Terrain independently. Bing imagery is not used because
 the Cesium ion Bing terms restrict asset tracking.
@@ -101,7 +104,10 @@ Vite. No separate Google API key or paid subscription is required by the
 implementation. Availability and plan limits are account-dependent; do not
 enable paid services without approval.
 
-The Google layer is requested only in Explore. When it is displayed, the
+The Google layer is requested only in Explore when the camera is at or below
+600 km altitude. On zooming back out to 900 km it returns to the shaded orbital
+Earth. This separation avoids unnecessary requests at orbital distances and
+keeps the city tiles' original appearance. While Google is displayed, the
 separate Sentinel-2/terrain globe is hidden. Switching to Space, Flights
 or Marine hides the Google layer before displaying the tracking map.
 Explore must never show tracked-object overlays. Preserve provider
@@ -110,8 +116,8 @@ for Earth exploration, not safety-critical operations.
 
 If a provider cannot initialize, the applicable bundled imagery/ellipsoid
 or tracking-globe fallback remains available. The globe's
-`data-imagery-source`, `data-terrain-source` and `data-rendering-mode`
-attributes indicate initialized providers and the selected render surface,
+`data-imagery-source`, `data-terrain-source`, `data-rendering-mode` and
+`data-sky-style` attributes indicate initialized providers and the selected render surface,
 not whether every tile loaded successfully.
 
 Validate with `npm run test` and `npm run build` from `frontend/`, then
