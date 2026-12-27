@@ -77,8 +77,10 @@ If a real secret is ever committed, it must be treated as compromised and rotate
 
 The globe enhances Cesium's bundled star map with a subtle procedural dust band
 and softened stars, falling back to the original skybox if processing fails.
-All four modes use camera-relative orbital directional lighting and atmospheric
-shading for depth, not a physically timed day/night or eclipse simulation.
+All four modes share camera-relative orbital directional lighting and atmospheric
+shading, not a physically timed day/night or eclipse simulation. The terrain globe
+responds directly to this light; photorealistic tiles have baked textures and may
+not show the same shading.
 Bundled NaturalEarthII imagery and ellipsoid terrain remain the no-token fallback.
 For tracking, it upgrades to Sentinel-2 imagery (ion asset 3954) and
 Cesium World Terrain independently. Bing imagery is not used because
@@ -104,23 +106,32 @@ Vite. No separate Google API key or paid subscription is required by the
 implementation. Availability and plan limits are account-dependent; do not
 enable paid services without approval.
 
-Explore shows bundled Natural Earth v5.1.2 country and major city labels
-(177 country/territory labels and 243 populated places) plus 333 simplified
-international-boundary segments, with dashed lines for disputed/uncertain
-boundaries. Labels use distance-dependent detail, and the data requires no
-network or API key. Natural Earth is public domain:
-https://www.naturalearthdata.com/about/terms-of-use/
-These are approximate overview boundaries, not legal or navigational claims.
+Explore uses the photorealistic tileset continuously at all camera altitudes
+once it loads. There is no zoom-triggered basemap switch. The Google Maps
+2D Labels Only asset (ion asset **3830185**) is draped directly onto Google's
+3D tiles so labels and boundaries follow the rendered surface. Add the asset
+to My Assets and to the existing restricted token's permitted assets.
+The asset uses the existing Global Imagery quota, so verify availability
+and usage limits before enabling the photorealistic option.
 
-The Google layer is requested only in Explore when the camera is at or below
-600 km altitude. On zooming back out to 900 km it returns to the shaded orbital
-Earth. This separation avoids unnecessary requests at orbital distances and
-keeps the city tiles' original appearance. While Google is displayed, the
-separate Sentinel-2/terrain globe and independent Natural Earth labels are
-hidden. In close-up Explore, **Show map labels** switches back to the labeled
-terrain; **Show 3D imagery** restores the existing photorealistic tiles.
-Switching to Space, Flights
-or Marine hides the Google layer before displaying the tracking map.
+Map details are hidden above 12,000 km altitude and fade to full opacity
+by 6,000 km. These thresholds affect only the overlay, never the base
+surface. The Google provider controls which country, regional and local
+map details are available at each tile zoom level. If the labels asset
+cannot initialize, the photorealistic surface remains visible without
+labels. No separate Google API key or new paid service is enabled.
+
+The credential-free terrain fallback retains Natural Earth v5.1.2
+country/territory names, cities, and simplified international boundaries.
+It also includes simplified 1:50m admin-1 boundaries for nine countries
+(Brazil, Australia, the US, Canada, Russia, India, China, Indonesia and
+South Africa) at closer distances. These overview vectors are public domain
+and are not authoritative political or navigational data:
+https://www.naturalearthdata.com/about/terms-of-use/.
+
+The Google surface and the independent terrain/map overlay are never
+displayed together. Switching to Space, Flights or Marine hides the
+Google tiles and map labels before displaying the tracking globe.
 Explore must never show tracked-object overlays. Preserve provider
 attribution, keep non-Google geocoding disabled, and use this visualization
 for Earth exploration, not safety-critical operations.
@@ -132,8 +143,9 @@ or tracking-globe fallback remains available. The globe's
 not whether every tile loaded successfully.
 
 Validate with `npm run test` and `npm run build` from `frontend/`, then
-`npm run dev`. In Explore, zoom toward a city with Google 3D coverage.
-Switch into each tracking mode and check that Google geometry disappears.
+`npm run dev`. In Explore, zoom from orbit toward a city with Google 3D coverage. Verify that the
+base tileset remains unchanged while the labels fade in and regional detail increases.
+Switch into each tracking mode and check that Google geometry and labels disappear.
 Repeat without the token or opt-in flag to verify the fallbacks.
 
 Provider reference: [Cesium content usage and attribution guide](https://cesium.com/learn/ion/content-usage-and-attribution-guide/)
