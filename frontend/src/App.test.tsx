@@ -1,5 +1,5 @@
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   render,
   screen,
@@ -9,6 +9,12 @@ import {
 } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import App from "./App";
+
+// Shell tests exercise navigation and menus, not WebGL rendering.
+// Globe.test.tsx separately covers Cesium initialization and fallback behavior.
+vi.mock("./components/globe/Globe", () => ({
+  default: () => <div aria-label="Interactive 3D Earth" />,
+}));
 
 // Ensure each test starts with a clean DOM.
 afterEach(() => {
