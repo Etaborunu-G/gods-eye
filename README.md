@@ -75,24 +75,52 @@ If a real secret is ever committed, it must be treated as compromised and rotate
 
 ## Earth imagery and terrain
 
-The globe starts with the bundled NaturalEarthII imagery and ellipsoid terrain.
+The globe uses Cesium's built-in star map and atmosphere with bundled
+NaturalEarthII imagery and ellipsoid terrain as the no-token fallback.
+For tracking, it upgrades to Sentinel-2 imagery (ion asset 3954) and
+Cesium World Terrain independently. Bing imagery is not used because
+the Cesium ion Bing terms restrict asset tracking.
 
-To enable high-quality Cesium ion aerial imagery and world terrain, set
-`VITE_CESIUM_ION_TOKEN` in the ignored **root** `.env`. If the root file
-does not exist yet, copy `.env.example` to `.env` first. Restart Vite after
+Set `VITE_CESIUM_ION_TOKEN` in the ignored **root** `.env`. If the root file
+does not exist, copy `.env.example` to `.env` first. Restart Vite after
 editing it. Use a dedicated browser-safe Cesium ion token with only the
-`assets:read` scope and the required imagery/terrain asset and URL restrictions.
-Vite embeds `VITE_` variables in the client bundle; never put private-scope
-credentials in them. Do not commit the real token.
+`assets:read` scope and appropriate asset and URL restrictions. Ensure
+Sentinel-2 and World Terrain are accessible to the token. Vite embeds
+`VITE_` variables in the client bundle; never put private-scope credentials
+in them. Do not commit the real token.
 
-Imagery and terrain upgrade independently. If either provider cannot be
-initialized, the corresponding local fallback remains available. The globe's
-`data-imagery-source` and `data-terrain-source` attributes indicate which
-providers were initialized, not whether every tile loaded successfully.
+### Optional photorealistic Explore
+
+Explore may use Google Photorealistic 3D Tiles through the existing Cesium
+ion account. Before enabling it, confirm access to the asset in ion's Asset
+Depot / My Assets and the available quota and terms of your existing plan.
+Add the asset to the token's permitted assets if it is restricted.
+
+Set `VITE_ENABLE_PHOTOREALISTIC_3D=true` in the root `.env` and restart
+Vite. No separate Google API key or paid subscription is required by the
+implementation. Availability and plan limits are account-dependent; do not
+enable paid services without approval.
+
+The Google layer is requested only in Explore. When it is displayed, the
+separate Sentinel-2/terrain globe is hidden. Switching to Space, Flights
+or Marine hides the Google layer before displaying the tracking map.
+Explore must never show tracked-object overlays. Preserve provider
+attribution, keep non-Google geocoding disabled, and use this visualization
+for Earth exploration, not safety-critical operations.
+
+If a provider cannot initialize, the applicable bundled imagery/ellipsoid
+or tracking-globe fallback remains available. The globe's
+`data-imagery-source`, `data-terrain-source` and `data-rendering-mode`
+attributes indicate initialized providers and the selected render surface,
+not whether every tile loaded successfully.
 
 Validate with `npm run test` and `npm run build` from `frontend/`, then
-`npm run dev`. Zoom toward land and mountainous terrain to verify imagery
-and elevation. Test without a token as well to verify the local fallback.
+`npm run dev`. In Explore, zoom toward a city with Google 3D coverage.
+Switch into each tracking mode and check that Google geometry disappears.
+Repeat without the token or opt-in flag to verify the fallbacks.
+
+Provider reference: [Cesium content usage and attribution guide](https://cesium.com/learn/ion/content-usage-and-attribution-guide/)
+and [Cesium ion plan quotas](https://cesium.com/platform/cesium-ion/pricing).
 
 ## Status
 
