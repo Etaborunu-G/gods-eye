@@ -13,11 +13,13 @@ import {
   DirectionalLight,
   createGooglePhotorealistic3DTileset,
   type Cesium3DTileset,
+  type CustomDataSource,
   createWorldTerrainAsync,
 } from 'cesium'
 
 import './Globe.css'
 import { createEnhancedSkyBox } from './spaceSky'
+import { createGeographyLayer } from './geographyLayer'
 
 // Sentinel-2 is the non-Bing imagery source for the tracking globe.
 const SENTINEL_2_ASSET_ID = 3954
@@ -41,6 +43,8 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
   const tilesetRef = useRef<Cesium3DTileset | null>(null)
+  const geographyRef = useRef<CustomDataSource | null>(null)
+  const forceMapRef = useRef(false)
   const exploreModeRef = useRef(isExploreMode)
   const closeRangeRef = useRef(false)
   const photorealisticRequestStarted = useRef(false)
@@ -48,6 +52,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
   const [imagerySource, setImagerySource] = useState<'local' | 'sentinel-2'>('local')
   const [terrainSource, setTerrainSource] = useState<'ellipsoid' | 'ion'>('ellipsoid')
   const [isCloseRange, setIsCloseRange] = useState(false)
+  const [forceMap, setForceMap] = useState(false)
   const [skyStyle, setSkyStyle] = useState<'catalogue' | 'enhanced'>('catalogue')
   const [renderingMode, setRenderingMode] = useState<'terrain' | 'photorealistic'>('terrain')
 
@@ -143,7 +148,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
 
         const globe = scene.globe
         if (!globe) return
-        const lit = exploreModeRef.current && !close && globe.show
+        const lit = !close && globe.show
 
         globe.enableLighting = lit
         globe.dynamicAtmosphereLighting = true
@@ -167,6 +172,21 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
 
       updateOrbit()
       removePreUpdate = scene.preUpdate.addEventListener(updateOrbit)
+
+      // Map details are independent of imagery credentials and remain
+      // separate from the Google photorealistic tileset.
+      try {
+        const geography = createGeographyLayer()
+        geography.show = exploreModeRef.current
+        geographyRef.current = geography
+        void activeViewer.dataSources.add(geography).then(() => {
+          if (isActive()) activeViewer.scene.requestRender()
+        }).catch(() => {
+          if (isActive()) console.warn("[God's Eye] Map details unavailable.")
+        })
+      } catch {
+        console.warn("[God's Eye] Map details unavailable.")
+      }
 
       const token = getIonToken()
 
@@ -216,6 +236,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
       removePreUpdate?.()
       closeRangeRef.current = false
       tilesetRef.current = null
+      geographyRef.current = null
       photorealisticRequestStarted.current = false
 
       if (viewer && !viewer.isDestroyed()) {
@@ -230,31 +251,30 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
   // the separate tracking globe must never be rendered together.
   useLayoutEffect(() => {
     exploreModeRef.current = isExploreMode
+    forceMapRef.current = forceMap
     const viewer = viewerRef.current
     const tileset = tilesetRef.current
     if (!viewer || viewer.isDestroyed() || !viewer.scene.globe) return
-    if (!tileset) {
-      viewer.scene.requestRender()
-      return
-    }
-
-    if (isExploreMode && isCloseRange) {
+    const geography = geographyRef.current
+    if (tileset && isExploreMode && isCloseRange && !forceMap) {
+      if (geography) geography.show = false
       viewer.scene.globe.show = false
       tileset.show = true
       setRenderingMode('photorealistic')
     } else {
-      tileset.show = false
+      if (tileset) tileset.show = false
       viewer.scene.globe.show = true
+      if (geography) geography.show = isExploreMode
       setRenderingMode('terrain')
     }
     viewer.scene.requestRender()
-  }, [isExploreMode, isCloseRange])
+  }, [isExploreMode, isCloseRange, forceMap])
 
   useEffect(() => {
     // Explicit opt-in protects the owner's Cesium ion usage quota.
     const enabled = import.meta.env.VITE_ENABLE_PHOTOREALISTIC_3D === 'true'
     const viewer = viewerRef.current
-    if (!enabled || !getIonToken() || !isExploreMode || !isCloseRange || !viewer ||
+    if (!enabled || !getIonToken() || !isExploreMode || !isCloseRange || forceMap || !viewer ||
         viewer.isDestroyed() || !viewer.scene.globe ||
         photorealisticRequestStarted.current) return
 
@@ -262,7 +282,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
     // extra provider request. Only request once per mounted viewer.
     const timer = window.setTimeout(() => {
       if (viewerRef.current !== viewer || viewer.isDestroyed() ||
-          !exploreModeRef.current || !closeRangeRef.current || photorealisticRequestStarted.current) return
+          !exploreModeRef.current || !closeRangeRef.current || forceMapRef.current || photorealisticRequestStarted.current) return
 
       photorealisticRequestStarted.current = true
 
@@ -282,7 +302,8 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
         viewer.scene.primitives.add(tileset)
         tilesetRef.current = tileset
 
-        if (exploreModeRef.current && closeRangeRef.current) {
+        if (exploreModeRef.current && closeRangeRef.current && !forceMapRef.current) {
+          if (geographyRef.current) geographyRef.current.show = false
           viewer.scene.globe.show = false
           tileset.show = true
           setRenderingMode('photorealistic')
@@ -297,7 +318,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
     }, 0)
 
     return () => window.clearTimeout(timer)
-  }, [isExploreMode, isCloseRange])
+  }, [isExploreMode, isCloseRange, forceMap])
 
   return (
     <div className="globe-wrapper">
@@ -309,7 +330,19 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
         data-terrain-source={terrainSource}
         data-rendering-mode={renderingMode}
         data-sky-style={skyStyle}
+        data-map-details={isExploreMode && renderingMode === 'terrain' ? 'visible' : 'hidden'}
       />
+
+      {isExploreMode && isCloseRange && !error &&
+        (renderingMode === 'photorealistic' || forceMap) && (
+        <button
+          type="button"
+          className="globe-map-toggle glass glass-interactive"
+          onClick={() => setForceMap(previous => !previous)}
+        >
+          {forceMap ? 'Show 3D imagery' : 'Show map labels'}
+        </button>
+      )}
 
       {error && (
         <div className="globe-error" role="alert">
