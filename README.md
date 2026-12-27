@@ -79,8 +79,9 @@ The globe enhances Cesium's bundled star map with a subtle procedural dust band
 and softened stars, falling back to the original skybox if processing fails.
 All four modes share camera-relative orbital directional lighting and atmospheric
 shading, not a physically timed day/night or eclipse simulation. The terrain globe
-responds directly to this light; photorealistic tiles have baked textures and may
-not show the same shading.
+responds directly to this light; photorealistic tiles use a material shader to
+apply the same camera-relative orbital shadow without changing the tile data.
+The shader gradually fades out at lower altitude to preserve close-up imagery.
 Bundled NaturalEarthII imagery and ellipsoid terrain remain the no-token fallback.
 For tracking, it upgrades to Sentinel-2 imagery (ion asset 3954) and
 Cesium World Terrain independently. Bing imagery is not used because
