@@ -73,6 +73,27 @@ Local secrets belong in `.env`, which is ignored by Git. `.env.example` contains
 
 If a real secret is ever committed, it must be treated as compromised and rotated/revoked.
 
+## Earth imagery and terrain
+
+The globe starts with the bundled NaturalEarthII imagery and ellipsoid terrain.
+
+To enable high-quality Cesium ion aerial imagery and world terrain, set
+`VITE_CESIUM_ION_TOKEN` in the ignored **root** `.env`. If the root file
+does not exist yet, copy `.env.example` to `.env` first. Restart Vite after
+editing it. Use a dedicated browser-safe Cesium ion token with only the
+`assets:read` scope and the required imagery/terrain asset and URL restrictions.
+Vite embeds `VITE_` variables in the client bundle; never put private-scope
+credentials in them. Do not commit the real token.
+
+Imagery and terrain upgrade independently. If either provider cannot be
+initialized, the corresponding local fallback remains available. The globe's
+`data-imagery-source` and `data-terrain-source` attributes indicate which
+providers were initialized, not whether every tile loaded successfully.
+
+Validate with `npm run test` and `npm run build` from `frontend/`, then
+`npm run dev`. Zoom toward land and mountainous terrain to verify imagery
+and elevation. Test without a token as well to verify the local fallback.
+
 ## Status
 
 God's Eye is currently in its foundation stage. Functional tracking features begin after M0.
@@ -104,7 +125,7 @@ a custom versioned binary protocol over UDP.
 
 - 84 Python tests.
 - 4 C++ test suites.
-- 7 frontend tests.
+- Frontend component and globe fallback tests.
 - Automated GitHub Actions workflows.
 
 For setup instructions, architecture details,
