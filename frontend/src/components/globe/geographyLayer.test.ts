@@ -34,10 +34,32 @@ describe('Natural Earth map details', () => {
     }
   })
 
+  it('creates exactly one entity per source record in each geographic category', () => {
+    const layer = createGeographyLayer()
+    const sources = [
+      { prefix: 'boundary-', records: boundaries },
+      { prefix: 'admin1-', records: administrativeBoundaries },
+      { prefix: 'country-', records: countries },
+      { prefix: 'city-', records: cities },
+    ]
+
+    // Check each source separately: adding regional boundaries must not hide
+    // a missing country, city, or international boundary in the total count.
+    for (const { prefix, records } of sources) {
+      const actualIds = layer.entities.values
+        .filter(entity => entity.id.startsWith(prefix))
+        .map(entity => entity.id)
+      const expectedIds = records.map((_, index) => `${prefix}${index}`)
+      expect(new Set(actualIds)).toEqual(new Set(expectedIds))
+    }
+    expect(layer.entities.values.length).toBe(
+      sources.reduce((count, { records }) => count + records.length, 0),
+    )
+  })
+
   it('builds ground-clamped boundaries and separate city and country entities', () => {
     const layer = createGeographyLayer()
     const now = JulianDate.now()
-    expect(layer.entities.values.length).toBe(boundaries.length + administrativeBoundaries.length + cities.length + countries.length)
     const border = layer.entities.getById('boundary-0')
     expect(border?.polyline?.clampToGround?.getValue(now)).toBe(true)
     const adminBoundary = layer.entities.getById('admin1-0')
