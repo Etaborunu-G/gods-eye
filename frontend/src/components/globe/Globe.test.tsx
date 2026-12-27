@@ -1,22 +1,38 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import Globe from './Globe'
 
 const cesium = vi.hoisted(() => {
-  const globe = { show: true }
+  const globe = { show: true, enableLighting: false }
+  const frame = { callback: undefined as (() => void) | undefined }
+  const sky = { isDestroyed: vi.fn(() => false), destroy: vi.fn() }
   const viewer = {
-    camera: { setView: vi.fn() },
+    camera: {
+      setView: vi.fn(),
+      positionCartographic: { height: 24_000_000 },
+      directionWC: { x: 0, y: 0, z: -1 },
+      rightWC: { x: 1, y: 0, z: 0 },
+      upWC: { x: 0, y: 1, z: 0 },
+    },
     imageryLayers: { addImageryProvider: vi.fn() },
     terrainProvider: {} as unknown,
-    scene: { requestRender: vi.fn(), globe, primitives: { add: vi.fn() } },
+    scene: {
+      requestRender: vi.fn(), globe, primitives: { add: vi.fn() },
+      light: {}, skyBox: sky,
+      preUpdate: { addEventListener: vi.fn((callback: () => void) => {
+        frame.callback = callback
+        return () => { frame.callback = undefined }
+      }) },
+    },
     resolutionScale: 1,
     isDestroyed: vi.fn(() => false),
     destroy: vi.fn(),
   }
 
   return {
-    viewer,
+    viewer, frame, sky,
+    enhanceSky: vi.fn(),
     ion: { defaultAccessToken: '' },
     localImagery: vi.fn(),
     worldImagery: vi.fn(),
@@ -34,7 +50,23 @@ vi.mock('cesium', () => ({
       return cesium.viewer
     }
   },
-  Cartesian3: { fromDegrees: vi.fn() },
+  Cartesian3: class {
+    constructor(public x = 0, public y = 0, public z = 0) {}
+    static fromDegrees = vi.fn()
+    static normalize(v: { x: number; y: number; z: number }, out: { x: number; y: number; z: number }) {
+      const size = Math.hypot(v.x, v.y, v.z)
+      out.x = v.x / size
+      out.y = v.y / size
+      out.z = v.z / size
+      return out
+    }
+  },
+  DirectionalLight: class {
+    direction: { x: number; y: number; z: number }
+    constructor(options: { direction: { x: number; y: number; z: number } }) {
+      this.direction = options.direction
+    }
+  },
   ImageryLayer: { fromProviderAsync: vi.fn() },
   TileMapServiceImageryProvider: { fromUrl: cesium.localImagery },
   EllipsoidTerrainProvider: class {},
@@ -47,6 +79,13 @@ vi.mock('cesium', () => ({
   createWorldTerrainAsync: cesium.worldTerrain,
 }))
 
+vi.mock('./spaceSky', () => ({ createEnhancedSkyBox: cesium.enhanceSky }))
+
+function zoom(height: number) {
+  cesium.viewer.camera.positionCartographic.height = height
+  act(() => cesium.frame.callback?.())
+}
+
 describe('Globe imagery and terrain', () => {
   const imagery = { name: 'world imagery' }
   const terrain = { name: 'world terrain' }
@@ -58,7 +97,9 @@ describe('Globe imagery and terrain', () => {
     cesium.localImagery.mockResolvedValue({})
     cesium.worldImagery.mockResolvedValue(imagery)
     cesium.worldTerrain.mockResolvedValue(terrain)
-    cesium.skyBox.mockReturnValue({})
+    cesium.skyBox.mockReturnValue(cesium.sky)
+    cesium.enhanceSky.mockResolvedValue({ isDestroyed: vi.fn(() => false), destroy: vi.fn() })
+    cesium.viewer.camera.positionCartographic.height = 24_000_000
     tileset.show = false
     cesium.photorealisticTiles.mockResolvedValue(tileset)
     vi.stubEnv('VITE_CESIUM_ION_TOKEN', '')
@@ -139,6 +180,22 @@ describe('Globe imagery and terrain', () => {
     expect(cesium.viewer.terrainProvider).not.toBe(terrain)
   })
 
+  it('uses enhanced sky and directional lighting only for orbital Explore', async () => {
+    const { rerender } = render(<Globe />)
+    await waitFor(() => {
+      expect(screen.getByLabelText('Interactive 3D Earth'))
+        .toHaveAttribute('data-sky-style', 'enhanced')
+    })
+    expect(cesium.viewer.scene.globe.enableLighting).toBe(true)
+    zoom(300_000)
+    expect(cesium.viewer.scene.globe.enableLighting).toBe(false)
+    zoom(2_000_000)
+    expect(cesium.viewer.scene.globe.enableLighting).toBe(true)
+    rerender(<Globe isExploreMode={false} />)
+    zoom(2_000_000)
+    expect(cesium.viewer.scene.globe.enableLighting).toBe(false)
+  })
+
   it('loads Google 3D tiles only in Explore and hides them before showing tracking terrain', async () => {
     vi.stubEnv('VITE_CESIUM_ION_TOKEN', 'test-only-token')
     vi.stubEnv('VITE_ENABLE_PHOTOREALISTIC_3D', 'true')
@@ -146,6 +203,8 @@ describe('Globe imagery and terrain', () => {
     expect(cesium.photorealisticTiles).not.toHaveBeenCalled()
 
     rerender(<Globe isExploreMode />)
+    expect(cesium.photorealisticTiles).not.toHaveBeenCalled()
+    zoom(300_000)
 
     await waitFor(() => {
       expect(screen.getByLabelText('Interactive 3D Earth'))
@@ -155,6 +214,15 @@ describe('Globe imagery and terrain', () => {
     expect(cesium.photorealisticTiles).toHaveBeenCalledTimes(1)
     expect(cesium.viewer.scene.globe.show).toBe(false)
     expect(tileset.show).toBe(true)
+
+    zoom(800_000)
+    expect(tileset.show).toBe(true)
+    zoom(1_100_000)
+    expect(tileset.show).toBe(false)
+    expect(cesium.viewer.scene.globe.show).toBe(true)
+    zoom(300_000)
+    expect(tileset.show).toBe(true)
+    expect(cesium.photorealisticTiles).toHaveBeenCalledTimes(1)
 
     rerender(<Globe isExploreMode={false} />)
     expect(tileset.show).toBe(false)
@@ -175,6 +243,7 @@ describe('Globe imagery and terrain', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     render(<Globe isExploreMode />)
+    zoom(300_000)
 
     await waitFor(() => {
       expect(cesium.photorealisticTiles).toHaveBeenCalled()
@@ -195,6 +264,7 @@ describe('Globe imagery and terrain', () => {
     }))
 
     const { rerender } = render(<Globe isExploreMode />)
+    zoom(300_000)
     await waitFor(() => expect(cesium.photorealisticTiles).toHaveBeenCalled())
 
     rerender(<Globe isExploreMode={false} />)
