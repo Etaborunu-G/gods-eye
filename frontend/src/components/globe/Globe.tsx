@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react'
 import {
   Viewer,
@@ -7,14 +6,31 @@ import {
   TileMapServiceImageryProvider,
   EllipsoidTerrainProvider,
   buildModuleUrl,
+  Ion,
+  IonWorldImageryStyle,
+  createWorldImageryAsync,
+  createWorldTerrainAsync,
 } from 'cesium'
 
 import './Globe.css'
+
+function getIonToken(): string | undefined {
+  const token = import.meta.env.VITE_CESIUM_ION_TOKEN?.trim()
+
+  // Treat an empty value or the configuration template as unconfigured.
+  if (!token || /^(your|replace|change|example|placeholder|<)/i.test(token)) {
+    return undefined
+  }
+
+  return token
+}
 
 export default function Globe() {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [imagerySource, setImagerySource] = useState<'local' | 'ion'>('local')
+  const [terrainSource, setTerrainSource] = useState<'ellipsoid' | 'ion'>('ellipsoid')
 
   useEffect(() => {
     const container = containerRef.current
@@ -22,8 +38,11 @@ export default function Globe() {
     if (!container) return
 
     let viewer: Viewer | undefined
+    let disposed = false
 
     try {
+      // Start with bundled imagery and an ellipsoid so Earth remains
+      // available even without a Cesium ion token or network connection.
       viewer = new Viewer(container, {
         animation: false,
         timeline: false,
@@ -57,6 +76,44 @@ export default function Globe() {
           22000000,
         ),
       })
+
+      const token = getIonToken()
+
+      if (token) {
+        Ion.defaultAccessToken = token
+
+        const activeViewer = viewer
+        const isActive = () => !disposed && !activeViewer.isDestroyed()
+
+        // Keep NaturalEarthII underneath the aerial imagery as a fallback.
+        // Imagery and terrain load independently.
+        void createWorldImageryAsync({
+          style: IonWorldImageryStyle.AERIAL,
+        }).then((provider) => {
+          if (!isActive()) return
+
+          activeViewer.imageryLayers.addImageryProvider(provider)
+          setImagerySource('ion')
+          activeViewer.scene.requestRender()
+        }).catch(() => {
+          if (!isActive()) return
+
+          // Do not log provider errors that could contain access-token URLs.
+          console.warn('[God\'s Eye] Cesium ion imagery unavailable; using local imagery.')
+        })
+
+        void createWorldTerrainAsync().then((provider) => {
+          if (!isActive()) return
+
+          activeViewer.terrainProvider = provider
+          setTerrainSource('ion')
+          activeViewer.scene.requestRender()
+        }).catch(() => {
+          if (!isActive()) return
+
+          console.warn('[God\'s Eye] Cesium ion terrain unavailable; using ellipsoid terrain.')
+        })
+      }
     } catch (cause) {
       console.error('Failed to initialize Cesium:', cause)
 
@@ -69,6 +126,8 @@ export default function Globe() {
     }
 
     return () => {
+      disposed = true
+
       if (viewer && !viewer.isDestroyed()) {
         viewer.destroy()
       }
@@ -83,6 +142,8 @@ export default function Globe() {
         ref={containerRef}
         className="globe-container"
         aria-label="Interactive 3D Earth"
+        data-imagery-source={imagerySource}
+        data-terrain-source={terrainSource}
       />
 
       {error && (
