@@ -44,6 +44,15 @@ CesiumJS Visualization
 | Flights | Aircraft |
 | Marine | Ships |
 
+## Approved visualization policy (ADR-009, 26 December 2026)
+
+- Explore: optional Google Photorealistic 3D Tiles through existing Cesium ion access, without tracked-object overlays.
+- Space, Flights and Marine: separate Sentinel-2 imagery and Cesium World Terrain; no Google photorealistic geometry or Bing imagery.
+- Switch between render surfaces without displaying them together. Keep provider attribution visible.
+- Retain the existing star map, Earth atmosphere, and local imagery/ellipsoid fallback. Preserve the distinct God's Eye interface.
+- Photorealistic data is explicit opt-in, subject to the existing account's quota and terms. No new paid services without approval.
+- Browser verification and provider access remain acceptance checks; no change to the full tracking or spacecraft requirements.
+
 ## Design Principles
 
 - Separation of concerns.
