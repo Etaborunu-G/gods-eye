@@ -1,36 +1,12 @@
 
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
-import { viteStaticCopy } from 'vite-plugin-static-copy'
-
-const cesiumSource = 'node_modules/cesium/Build/Cesium'
-const cesiumBaseUrl = 'cesium'
+import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
-  plugins: [
-    react(),
+  plugins: [react()],
 
-    viteStaticCopy({
-      targets: [
-        {
-          src: `${cesiumSource}/Assets`,
-          dest: cesiumBaseUrl,
-        },
-        {
-          src: `${cesiumSource}/ThirdParty`,
-          dest: cesiumBaseUrl,
-        },
-        {
-          src: `${cesiumSource}/Widgets`,
-          dest: cesiumBaseUrl,
-        },
-        {
-          src: `${cesiumSource}/Workers`,
-          dest: cesiumBaseUrl,
-        },
-      ],
-    }),
-  ],
+  envDir: fileURLToPath(new URL('../', import.meta.url)),
 
   define: {
     CESIUM_BASE_URL: JSON.stringify('/cesium/'),

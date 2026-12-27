@@ -87,3 +87,6 @@ temp/
 # C++ simulator build artifacts
 /spacecraft/build/
 /spacecraft/build-*/
+
+# Generated Cesium runtime assets
+/frontend/public/cesium/
