@@ -77,7 +77,7 @@ If a real secret is ever committed, it must be treated as compromised and rotate
 
 The globe enhances Cesium's bundled star map with a subtle procedural dust band
 and softened stars, falling back to the original skybox if processing fails.
-Orbital Explore uses camera-relative directional lighting and atmospheric
+All four modes use camera-relative orbital directional lighting and atmospheric
 shading for depth, not a physically timed day/night or eclipse simulation.
 Bundled NaturalEarthII imagery and ellipsoid terrain remain the no-token fallback.
 For tracking, it upgrades to Sentinel-2 imagery (ion asset 3954) and
@@ -104,11 +104,22 @@ Vite. No separate Google API key or paid subscription is required by the
 implementation. Availability and plan limits are account-dependent; do not
 enable paid services without approval.
 
+Explore shows bundled Natural Earth v5.1.2 country and major city labels
+(177 country/territory labels and 243 populated places) plus 333 simplified
+international-boundary segments, with dashed lines for disputed/uncertain
+boundaries. Labels use distance-dependent detail, and the data requires no
+network or API key. Natural Earth is public domain:
+https://www.naturalearthdata.com/about/terms-of-use/
+These are approximate overview boundaries, not legal or navigational claims.
+
 The Google layer is requested only in Explore when the camera is at or below
 600 km altitude. On zooming back out to 900 km it returns to the shaded orbital
 Earth. This separation avoids unnecessary requests at orbital distances and
 keeps the city tiles' original appearance. While Google is displayed, the
-separate Sentinel-2/terrain globe is hidden. Switching to Space, Flights
+separate Sentinel-2/terrain globe and independent Natural Earth labels are
+hidden. In close-up Explore, **Show map labels** switches back to the labeled
+terrain; **Show 3D imagery** restores the existing photorealistic tiles.
+Switching to Space, Flights
 or Marine hides the Google layer before displaying the tracking map.
 Explore must never show tracked-object overlays. Preserve provider
 attribution, keep non-Google geocoding disabled, and use this visualization
@@ -116,8 +127,8 @@ for Earth exploration, not safety-critical operations.
 
 If a provider cannot initialize, the applicable bundled imagery/ellipsoid
 or tracking-globe fallback remains available. The globe's
-`data-imagery-source`, `data-terrain-source`, `data-rendering-mode` and
-`data-sky-style` attributes indicate initialized providers and the selected render surface,
+`data-imagery-source`, `data-terrain-source`, `data-rendering-mode`,
+`data-sky-style` and `data-map-details` attributes indicate initialized providers and the selected render surface,
 not whether every tile loaded successfully.
 
 Validate with `npm run test` and `npm run build` from `frontend/`, then
