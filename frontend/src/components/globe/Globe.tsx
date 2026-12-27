@@ -20,13 +20,13 @@ import {
 import './Globe.css'
 import { createEnhancedSkyBox } from './spaceSky'
 import { createGeographyLayer } from './geographyLayer'
+import { mapDetailOpacity } from './mapDetailVisibility'
 
 // Sentinel-2 is the non-Bing imagery source for the tracking globe.
 const SENTINEL_2_ASSET_ID = 3954
-// Keep orbital lighting at a distance and photorealistic city rendering
-// nearer the surface. Hysteresis avoids rapid switching around the threshold.
-const ENTER_PHOTOREALISTIC_HEIGHT = 600_000
-const EXIT_PHOTOREALISTIC_HEIGHT = 900_000
+// Google Maps 2D Labels Only, from Cesium ion's curated asset depot.
+// Drape this Google layer on Google 3D Tiles, never on the tracking map.
+const GOOGLE_LABELS_ASSET_ID = 3830185
 
 function getIonToken(): string | undefined {
   const token = import.meta.env.VITE_CESIUM_ION_TOKEN?.trim()
@@ -44,15 +44,14 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
   const viewerRef = useRef<Viewer | null>(null)
   const tilesetRef = useRef<Cesium3DTileset | null>(null)
   const geographyRef = useRef<CustomDataSource | null>(null)
-  const forceMapRef = useRef(false)
+  const googleLabelsRef = useRef<ImageryLayer | null>(null)
+  const googleLabelsRequestStarted = useRef(false)
   const exploreModeRef = useRef(isExploreMode)
-  const closeRangeRef = useRef(false)
   const photorealisticRequestStarted = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [imagerySource, setImagerySource] = useState<'local' | 'sentinel-2'>('local')
   const [terrainSource, setTerrainSource] = useState<'ellipsoid' | 'ion'>('ellipsoid')
-  const [isCloseRange, setIsCloseRange] = useState(false)
-  const [forceMap, setForceMap] = useState(false)
+  const [googleLabelsStatus, setGoogleLabelsStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading')
   const [skyStyle, setSkyStyle] = useState<'catalogue' | 'enhanced'>('catalogue')
   const [renderingMode, setRenderingMode] = useState<'terrain' | 'photorealistic'>('terrain')
 
@@ -137,20 +136,22 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
       const updateOrbit = () => {
         const camera = activeViewer.camera
         const height = camera.positionCartographic.height
-        const close = closeRangeRef.current
-          ? height < EXIT_PHOTOREALISTIC_HEIGHT
-          : height <= ENTER_PHOTOREALISTIC_HEIGHT
-
-        if (close !== closeRangeRef.current) {
-          closeRangeRef.current = close
-          setIsCloseRange(close)
-        }
-
         const globe = scene.globe
         if (!globe) return
-        const lit = !close && globe.show
+        const opacity = mapDetailOpacity(height)
+        const geography = geographyRef.current
+        if (geography) geography.show = exploreModeRef.current && globe.show && opacity > 0
+        const googleLabels = googleLabelsRef.current
+        if (googleLabels) {
+          googleLabels.alpha = opacity
+          googleLabels.show = exploreModeRef.current && !globe.show && opacity > 0
+        }
 
-        globe.enableLighting = lit
+        // Apply orbital lighting to the scene. The terrain globe responds
+        // directly; photorealistic tiles may have baked/unlit materials.
+        const lit = height > 1_000_000
+
+        globe.enableLighting = lit && globe.show
         globe.dynamicAtmosphereLighting = true
         globe.dynamicAtmosphereLightingFromSun = false
         globe.showGroundAtmosphere = true
@@ -177,7 +178,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
       // separate from the Google photorealistic tileset.
       try {
         const geography = createGeographyLayer()
-        geography.show = exploreModeRef.current
+        geography.show = exploreModeRef.current && mapDetailOpacity(activeViewer.camera.positionCartographic.height) > 0
         geographyRef.current = geography
         void activeViewer.dataSources.add(geography).then(() => {
           if (isActive()) activeViewer.scene.requestRender()
@@ -234,9 +235,10 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
     return () => {
       disposed = true
       removePreUpdate?.()
-      closeRangeRef.current = false
       tilesetRef.current = null
       geographyRef.current = null
+      googleLabelsRef.current = null
+      googleLabelsRequestStarted.current = false
       photorealisticRequestStarted.current = false
 
       if (viewer && !viewer.isDestroyed()) {
@@ -251,30 +253,36 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
   // the separate tracking globe must never be rendered together.
   useLayoutEffect(() => {
     exploreModeRef.current = isExploreMode
-    forceMapRef.current = forceMap
     const viewer = viewerRef.current
     const tileset = tilesetRef.current
     if (!viewer || viewer.isDestroyed() || !viewer.scene.globe) return
     const geography = geographyRef.current
-    if (tileset && isExploreMode && isCloseRange && !forceMap) {
+    const googleLabels = googleLabelsRef.current
+    const opacity = mapDetailOpacity(viewer.camera.positionCartographic.height)
+    if (tileset && isExploreMode) {
       if (geography) geography.show = false
       viewer.scene.globe.show = false
       tileset.show = true
+      if (googleLabels) {
+        googleLabels.alpha = opacity
+        googleLabels.show = opacity > 0
+      }
       setRenderingMode('photorealistic')
     } else {
+      if (googleLabels) googleLabels.show = false
       if (tileset) tileset.show = false
       viewer.scene.globe.show = true
-      if (geography) geography.show = isExploreMode
+      if (geography) geography.show = isExploreMode && opacity > 0
       setRenderingMode('terrain')
     }
     viewer.scene.requestRender()
-  }, [isExploreMode, isCloseRange, forceMap])
+  }, [isExploreMode])
 
   useEffect(() => {
     // Explicit opt-in protects the owner's Cesium ion usage quota.
     const enabled = import.meta.env.VITE_ENABLE_PHOTOREALISTIC_3D === 'true'
     const viewer = viewerRef.current
-    if (!enabled || !getIonToken() || !isExploreMode || !isCloseRange || forceMap || !viewer ||
+    if (!enabled || !getIonToken() || !isExploreMode || !viewer ||
         viewer.isDestroyed() || !viewer.scene.globe ||
         photorealisticRequestStarted.current) return
 
@@ -282,7 +290,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
     // extra provider request. Only request once per mounted viewer.
     const timer = window.setTimeout(() => {
       if (viewerRef.current !== viewer || viewer.isDestroyed() ||
-          !exploreModeRef.current || !closeRangeRef.current || forceMapRef.current || photorealisticRequestStarted.current) return
+          !exploreModeRef.current || photorealisticRequestStarted.current) return
 
       photorealisticRequestStarted.current = true
 
@@ -302,7 +310,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
         viewer.scene.primitives.add(tileset)
         tilesetRef.current = tileset
 
-        if (exploreModeRef.current && closeRangeRef.current && !forceMapRef.current) {
+        if (exploreModeRef.current) {
           if (geographyRef.current) geographyRef.current.show = false
           viewer.scene.globe.show = false
           tileset.show = true
@@ -318,7 +326,38 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
     }, 0)
 
     return () => window.clearTimeout(timer)
-  }, [isExploreMode, isCloseRange, forceMap])
+  }, [isExploreMode])
+
+  // The photo surface persists across all Explore altitudes. Request the
+  // compatible labels independently; absence of labels must not switch maps.
+  useEffect(() => {
+    const viewer = viewerRef.current
+    const tileset = tilesetRef.current
+    if (!isExploreMode || renderingMode !== 'photorealistic' ||
+        !viewer || viewer.isDestroyed() || !tileset || tileset.isDestroyed() ||
+        googleLabelsRequestStarted.current) return
+
+    googleLabelsRequestStarted.current = true
+    void IonImageryProvider.fromAssetId(GOOGLE_LABELS_ASSET_ID).then(provider => {
+      if (viewerRef.current !== viewer || viewer.isDestroyed() ||
+          tilesetRef.current !== tileset || tileset.isDestroyed()) return
+
+      const layer = tileset.imageryLayers.addImageryProvider(provider)
+      googleLabelsRef.current = layer
+      const opacity = mapDetailOpacity(viewer.camera.positionCartographic.height)
+      layer.alpha = opacity
+      layer.show = exploreModeRef.current && tileset.show && opacity > 0
+      setGoogleLabelsStatus('ready')
+      viewer.scene.requestRender()
+    }).catch(() => {
+      if (viewerRef.current === viewer && !viewer.isDestroyed()) {
+        // The restricted ion token may need the Labels Only asset added.
+        // Never fall back to independent map content on Google 3D imagery.
+        setGoogleLabelsStatus('unavailable')
+        console.warn("[God's Eye] Google map labels unavailable; check ion asset 3830185 access and quota.")
+      }
+    })
+  }, [isExploreMode, renderingMode])
 
   return (
     <div className="globe-wrapper">
@@ -330,19 +369,8 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
         data-terrain-source={terrainSource}
         data-rendering-mode={renderingMode}
         data-sky-style={skyStyle}
-        data-map-details={isExploreMode && renderingMode === 'terrain' ? 'visible' : 'hidden'}
+        data-map-details={isExploreMode ? (renderingMode === 'terrain' ? 'natural-earth' : googleLabelsStatus === 'ready' ? 'google' : googleLabelsStatus) : 'hidden'}
       />
-
-      {isExploreMode && isCloseRange && !error &&
-        (renderingMode === 'photorealistic' || forceMap) && (
-        <button
-          type="button"
-          className="globe-map-toggle glass glass-interactive"
-          onClick={() => setForceMap(previous => !previous)}
-        >
-          {forceMap ? 'Show 3D imagery' : 'Show map labels'}
-        </button>
-      )}
 
       {error && (
         <div className="globe-error" role="alert">
