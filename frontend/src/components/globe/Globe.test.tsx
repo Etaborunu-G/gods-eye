@@ -6,6 +6,7 @@ import Globe from './Globe'
 const cesium = vi.hoisted(() => {
   const globe = { show: true, enableLighting: false }
   const frame = { callback: undefined as (() => void) | undefined }
+  const postFrame = { callback: undefined as (() => void) | undefined }
   const geography = { show: false }
   const shadow = { isDestroyed: vi.fn(() => false), destroy: vi.fn() }
   const sky = { isDestroyed: vi.fn(() => false), destroy: vi.fn() }
@@ -23,6 +24,11 @@ const cesium = vi.hoisted(() => {
     scene: {
       requestRender: vi.fn(), globe, primitives: { add: vi.fn() },
       light: {}, skyBox: sky,
+      canvas: { clientWidth: 800, clientHeight: 600 },
+      postRender: { addEventListener: vi.fn((callback: () => void) => {
+        postFrame.callback = callback
+        return () => { postFrame.callback = undefined }
+      }) },
       preUpdate: { addEventListener: vi.fn((callback: () => void) => {
         frame.callback = callback
         return () => { frame.callback = undefined }
@@ -34,7 +40,8 @@ const cesium = vi.hoisted(() => {
   }
 
   return {
-    viewer, frame, sky, geography, shadow,
+    viewer, frame, postFrame, sky, geography, shadow,
+    readMapCenter: vi.fn(),
     trackingSync: vi.fn(), trackingClear: vi.fn(),
     createShadow: vi.fn(() => shadow),
     updateShadow: vi.fn(),
@@ -85,6 +92,8 @@ vi.mock('cesium', () => ({
   createGooglePhotorealistic3DTileset: cesium.photorealisticTiles,
   createWorldTerrainAsync: cesium.worldTerrain,
 }))
+
+vi.mock('./mapCenterCoordinates', () => ({ readMapCenter: cesium.readMapCenter }))
 
 vi.mock('./trackingLayer', () => ({
   TrackingLayer: class {
@@ -403,5 +412,25 @@ describe('Globe imagery and terrain', () => {
     expect(cesium.trackingSync).toHaveBeenLastCalledWith([])
     unmount()
     expect(cesium.trackingClear).toHaveBeenCalled()
+  })
+  it('publishes changed map-centre coordinates and removes the frame listener', () => {
+    const onCoordinatesChange = vi.fn()
+    const initial = { latitude: '20.0000°', longitude: '-30.0000°' }
+    cesium.readMapCenter.mockReturnValue(initial)
+    const { unmount } = render(<Globe onCoordinatesChange={onCoordinatesChange} />)
+    act(() => cesium.postFrame.callback?.())
+    expect(onCoordinatesChange).toHaveBeenLastCalledWith(initial)
+    cesium.readMapCenter.mockReturnValue({ ...initial })
+    act(() => cesium.postFrame.callback?.())
+    expect(onCoordinatesChange).toHaveBeenCalledTimes(1)
+    const moved = { latitude: '21.0000°', longitude: '-31.0000°' }
+    cesium.readMapCenter.mockReturnValue(moved)
+    act(() => cesium.postFrame.callback?.())
+    expect(onCoordinatesChange).toHaveBeenLastCalledWith(moved)
+    cesium.readMapCenter.mockReturnValue(null)
+    act(() => cesium.postFrame.callback?.())
+    expect(onCoordinatesChange).toHaveBeenLastCalledWith(null)
+    unmount()
+    expect(cesium.postFrame.callback).toBeUndefined()
   })
 })

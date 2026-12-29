@@ -152,6 +152,15 @@ Repeat without the token or opt-in flag to verify the fallbacks.
 Provider reference: [Cesium content usage and attribution guide](https://cesium.com/learn/ion/content-usage-and-attribution-guide/)
 and [Cesium ion plan quotas](https://cesium.com/platform/cesium-ion/pricing).
 
+### Map-center coordinate HUD
+
+LAT and LON show the WGS84 latitude and longitude beneath the center of
+the viewport, in signed decimal degrees (four decimal places). They update
+while navigating or resizing the globe in all four modes. This is an
+ellipsoid reference point, not a terrain elevation, GPS location or
+tracked-object position. When the center ray misses Earth, both fields
+return to their unavailable placeholders.
+
 ## Status
 
 God's Eye is in its foundation stage. The local prototype displays synthetic
