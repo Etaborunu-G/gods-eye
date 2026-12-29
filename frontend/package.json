@@ -4,13 +4,17 @@
   "version": "0.0.1",
   "type": "module",
   "scripts": {
+    "prepare:cesium": "node scripts/prepare-cesium.mjs",
+    "predev": "npm run prepare:cesium",
     "dev": "vite",
+    "prebuild": "npm run prepare:cesium",
     "build": "tsc -b && vite build",
     "test": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^5.0.0",
+    "cesium": "^1.148.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "typescript": "~5.8.3",
@@ -19,6 +23,7 @@
   "devDependencies": {
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "jsdom": "^30.1.1",

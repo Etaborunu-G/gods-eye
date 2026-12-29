@@ -1,5 +1,5 @@
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   render,
   screen,
@@ -9,10 +9,27 @@ import {
 } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import App from "./App";
+import type { ConnectionStatus } from "./telemetry/useTelemetry";
+import type { Telemetry } from "./telemetry/model";
+
+const feed = vi.hoisted(() => ({
+  status: "connecting" as ConnectionStatus,
+  records: [] as Telemetry[],
+}));
+vi.mock("./telemetry/useTelemetry", () => ({useTelemetry: () => feed}));
+
+// Shell tests exercise navigation and menus, not WebGL rendering.
+// Globe.test.tsx separately covers Cesium initialization and fallback behavior.
+vi.mock("./components/globe/Globe", () => ({
+  default: ({telemetry}: {telemetry: Telemetry[]}) =>
+    <div aria-label="Interactive 3D Earth" data-objects={telemetry.map(record => record.object_id).join(",")} />,
+}));
 
 // Ensure each test starts with a clean DOM.
 afterEach(() => {
   cleanup();
+  feed.status = "connecting";
+  feed.records = [];
 });
 
 describe("God's Eye Application", () => {
@@ -154,5 +171,32 @@ describe("God's Eye Application", () => {
     expect(
       within(mobileNav).getByRole("button", { name: "Marine" })
     ).toHaveAttribute("aria-current", "page");
+  });
+  it("shows actual feed status and forwards only fresh records matching the selected mode", () => {
+    const sample: Telemetry = {
+      object_id: "SAT-001", object_type: "satellite", timestamp: new Date().toISOString(),
+      latitude: 43, longitude: -79, altitude_m: 550000, speed_mps: 7600, heading_deg: 90,
+    };
+    feed.records = [
+      sample,
+      {...sample, object_id: "AIR-001", object_type: "aircraft"},
+      {...sample, object_id: "SHP-001", object_type: "ship"},
+      {...sample, object_id: "SAT-002", timestamp: new Date(Date.now() - 60_000).toISOString()},
+    ];
+    feed.status = "online";
+    const {rerender} = render(<App />);
+    const globe = screen.getByLabelText("Interactive 3D Earth");
+    const nav = screen.getByRole("navigation", {name: "Operational modes"});
+    expect(globe).toHaveAttribute("data-objects", "");
+    expect(screen.getByRole("status")).toHaveTextContent("SIMULATED · ONLINE");
+    for (const [mode, object] of [["Space", "SAT-001"], ["Flights", "AIR-001"], ["Marine", "SHP-001"]]) {
+      fireEvent.click(within(nav).getByRole("button", {name: mode}));
+      expect(globe).toHaveAttribute("data-objects", object);
+    }
+    feed.records = [];
+    feed.status = "reconnecting";
+    rerender(<App />);
+    expect(screen.getByRole("status")).toHaveTextContent("RECONNECTING");
+    expect(globe).toHaveAttribute("data-objects", "");
   });
 });

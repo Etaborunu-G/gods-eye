@@ -1,11 +1,18 @@
-/// <reference types="vitest/config" />
 
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
+import { defineConfig } from 'vitest/config'
+import react from '@vitejs/plugin-react'
+import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
   plugins: [react()],
-  test: {
-    environment: "jsdom",
+
+  envDir: fileURLToPath(new URL('../', import.meta.url)),
+
+  define: {
+    CESIUM_BASE_URL: JSON.stringify('/cesium/'),
   },
-});
+
+  test: {
+    environment: 'jsdom',
+  },
+})

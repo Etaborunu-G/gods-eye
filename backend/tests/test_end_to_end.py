@@ -171,6 +171,27 @@ def test_all_simulated_objects_received(
 
     assert len(records) == EXPECTED_TOTAL
 
+    # The browser receives the same 45 records from the actual C++ process.
+    with client.websocket_connect("/telemetry/stream") as ws:
+        first = ws.receive_json()
+        assert first["type"] == "snapshot"
+        assert len(first["records"]) == EXPECTED_TOTAL
+        before = {record["object_id"]: record for record in first["records"]}
+        for _ in range(10):
+            after = ws.receive_json()["records"]
+            assert len(after) == EXPECTED_TOTAL
+            if any(
+                record["timestamp"] > before[record["object_id"]]["timestamp"]
+                and (
+                    record["latitude"] != before[record["object_id"]]["latitude"]
+                    or record["longitude"] != before[record["object_id"]]["longitude"]
+                )
+                for record in after
+            ):
+                break
+        else:
+            pytest.fail("Simulator updates did not reach the WebSocket stream")
+
 
 def test_correct_object_type_distribution(
     live_system,

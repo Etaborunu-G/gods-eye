@@ -6,7 +6,8 @@
 God's Eye implements a cross-language telemetry
 pipeline connecting a C++ simulation engine to
 a Python FastAPI backend using a versioned
-binary protocol over UDP.
+binary protocol over UDP, then renders the latest simulated positions
+in the React/Cesium frontend.
 
 ## Architecture
 
@@ -24,7 +25,11 @@ Binary Decoder
     |
 Telemetry Store
     |
-FastAPI REST API
+FastAPI REST API + read-only WebSocket
+    |
+React + TypeScript telemetry client
+    |
+Cesium tracking entities
 
 ## Technology Stack
 
@@ -39,6 +44,7 @@ FastAPI REST API
 - Pydantic
 - Pytest
 - GitHub Actions
+- React, TypeScript, CesiumJS and Vitest
 
 ## Default Simulation Configuration
 
@@ -132,6 +138,35 @@ immediately after initialization.
 
 The default configuration produces 45 objects.
 
+### Terminal 4: Frontend
+
+From the repository root:
+
+    cd frontend
+    npm ci
+    npm run dev
+
+Open http://localhost:5173. The root `.env` may set
+`VITE_TELEMETRY_API_URL=http://127.0.0.1:8000` (the default).
+No Cesium token is required to test the local imagery fallback.
+
+1. Explore: Earth only, no tracking objects.
+2. Space: 10 simulated satellites (blue markers).
+3. Flights: 20 simulated aircraft (amber markers).
+4. Marine: 15 simulated ships (green markers).
+
+The Control Center and mobile telemetry panel display active-mode counts.
+Counts are all fresh known objects in the mode, not just the visible hemisphere.
+The globe and terrain naturally obscure markers behind the horizon or terrain.
+Synthetic ships may be on land; the generator is a test utility, not a
+navigation or orbital model.
+
+Stop the generator: objects expire from the display after 15 seconds.
+Stop the backend: the connection indicator changes to reconnecting.
+Restart both: the stream reconnects and the objects return automatically.
+The development/preview server is local-only; do not expose the unauthenticated
+REST ingestion or WebSocket service on the internet.
+
 ## REST API
 
 | Method | Endpoint | Description |
@@ -146,6 +181,31 @@ Supported list filters:
 - object_type
 - limit
 - offset
+
+## WebSocket API
+
+Connect to `ws://127.0.0.1:8000/telemetry/stream`. After acceptance and at
+one-second intervals the server sends an authoritative JSON snapshot:
+
+```json
+{"type":"snapshot","records":[{"object_id":"SAT-001","object_type":"satellite","timestamp":"2026-12-29T12:00:00Z","latitude":43.9,"longitude":-78.8,"altitude_m":550000,"speed_mps":7600,"heading_deg":90}]}
+```
+
+The record schema matches REST. Empty snapshots are valid heartbeats.
+The stream is read-only: client messages are rejected. Browser origins must
+match the local Vite dev or preview origin. The snapshot is capped by the
+store's 10,000-record limit and coalesces updates rather than queuing every UDP
+datagram; it is not a historical event log.
+
+On mount, the frontend requests a paginated REST snapshot and starts the
+WebSocket. The first valid stream snapshot takes precedence, and subsequent
+snapshots replace the latest state. Invalid messages are ignored. The status
+indicator reflects valid stream traffic, not whether a simulator is running.
+A five-second valid-heartbeat timeout triggers reconnect; retry delays
+increase from one second up to fifteen seconds. Records more than fifteen
+seconds old or more than five seconds ahead of the browser clock are hidden.
+This assumes reasonably synchronized local clocks. Unmount aborts REST,
+closes the socket, cancels timers and removes owned tracking entities.
 
 ## Automated Testing
 
@@ -168,7 +228,7 @@ From backend:
 
     python -m pytest -v
 
-Expected test distribution at M0.5:
+Expected backend test distribution at M0.6:
 
 | Category | Tests |
 |---|---:|
@@ -177,7 +237,8 @@ Expected test distribution at M0.5:
 | UDP receiver | 17 |
 | Backend integration | 13 |
 | Cross-language end-to-end | 12 |
-| Total | 84 |
+| WebSocket stream | 5 |
+| Total | 89 |
 
 ### Cross-Language Tests
 
@@ -186,7 +247,7 @@ Build the C++ simulator before running:
     python -m pytest tests/test_end_to_end.py -v
 
 The tests launch the actual simulator executable
-and verify telemetry ingestion through FastAPI.
+and verify telemetry ingestion and moving WebSocket snapshots through FastAPI.
 
 Stop manually running simulator and backend
 instances before executing these tests.
@@ -229,7 +290,7 @@ The integration workflow:
 - No parallel cross-language testing.
 - No measured maximum throughput.
 - No realistic orbital or navigation physics.
-- No frontend telemetry integration yet.
+- No real-world feeds, orbital paths, object inspection or persistence yet.
 - Storage exceptions remain coupled to HTTP.
 - Simulator serialization currently supports
   printable ASCII object identifiers.
@@ -241,6 +302,6 @@ The integration workflow:
 - Persistent telemetry storage.
 - Domain-specific storage exceptions.
 - Performance and packet-loss benchmarking.
-- WebSocket-based telemetry streaming.
+- Delta streaming / asynchronous networking when required by M4–M5.
 - Real-world telemetry sources.
-- Interactive frontend visualization.
+- Satellite detail, orbit and object selection in later milestones.
