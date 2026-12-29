@@ -329,6 +329,12 @@ button {
     0 0 14px rgba(87, 227, 155, 0.35);
 }
 
+.system-status[data-connection="connecting"] .status-dot,
+.system-status[data-connection="reconnecting"] .status-dot {
+  background: #ffd17a;
+  box-shadow: none;
+}
+
 
 h1 {
   margin: 0.2rem 0 0;

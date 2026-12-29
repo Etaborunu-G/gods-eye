@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import Globe from './components/globe/Globe'
+import { useTelemetry } from './telemetry/useTelemetry';
+import { visibleTelemetry } from './telemetry/model';
 const modes = ["Explore", "Space", "Flights", "Marine"] as const;
 const modeDescriptions = {
   Explore: "Global situational overview",
@@ -14,6 +16,14 @@ function App() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const [currentTime, setCurrentTime] = useState(() => new Date());
+  const { records, status } = useTelemetry();
+  const visibleRecords = useMemo(
+    () => visibleTelemetry(records, activeMode, currentTime.getTime()),
+    [records, activeMode, currentTime],
+  );
+  const statusLabel = status === "online" ? "SIMULATED · ONLINE" :
+    status === "connecting" ? "SIMULATED · CONNECTING" : "SIMULATED · RECONNECTING";
+  const feedLabel = "SIMULATED / TEST";
 
   useEffect(() => {
     if (!isMenuOpen) return;
@@ -100,9 +110,9 @@ function App() {
         </nav>
 
         <div className="topbar-actions" ref={menuRef}>
-          <div className="system-status">
-            <span className="status-dot" />
-            <span>SYSTEM ONLINE</span>
+          <div className="system-status" role="status" data-connection={status}>
+            <span className="status-dot" aria-hidden="true" />
+            <span>{statusLabel}</span>
           </div>
 
           <button
@@ -133,8 +143,9 @@ function App() {
 
               <div className="menu-section">
                 <span className="menu-section-label">SYSTEM</span>
-                <p>God's Eye interface preview</p>
-                <p>Live telemetry integration coming soon.</p>
+                <p>{statusLabel}</p>
+                <p>{activeMode === "Explore" ? "Earth exploration — tracking hidden" :
+                  `${visibleRecords.length} fresh simulated/test objects`}</p>
               </div>
             </div>
           )}
@@ -142,7 +153,7 @@ function App() {
       </header>
 
       <section className="globe-placeholder" aria-label="3D Earth viewport">
-        <Globe isExploreMode={activeMode === "Explore"} />
+        <Globe isExploreMode={activeMode === "Explore"} telemetry={visibleRecords} />
 
         <div className="coordinate-hud glass">
           <div className="hud-value">
@@ -192,7 +203,7 @@ function App() {
             <h3>{activeMode.toUpperCase()}</h3>
           </div>
 
-          <span className="telemetry-preview-status">PREVIEW</span>
+          <span className="telemetry-preview-status">{activeMode === "Explore" ? "EXPLORE" : status === "online" ? `${visibleRecords.length} OBJECTS` : statusLabel}</span>
         </div>
 
         <p className="telemetry-panel-description">
@@ -201,7 +212,7 @@ function App() {
 
         <div className="telemetry-panel-footer">
           <span>DATA SOURCE</span>
-          <strong>NOT CONNECTED</strong>
+          <strong>{activeMode === "Explore" ? "TRACKING HIDDEN" : feedLabel}</strong>
         </div>
       </aside>
 

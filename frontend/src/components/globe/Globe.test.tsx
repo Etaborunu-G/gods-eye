@@ -35,6 +35,7 @@ const cesium = vi.hoisted(() => {
 
   return {
     viewer, frame, sky, geography, shadow,
+    trackingSync: vi.fn(), trackingClear: vi.fn(),
     createShadow: vi.fn(() => shadow),
     updateShadow: vi.fn(),
     createGeography: vi.fn(() => geography),
@@ -85,6 +86,13 @@ vi.mock('cesium', () => ({
   createWorldTerrainAsync: cesium.worldTerrain,
 }))
 
+vi.mock('./trackingLayer', () => ({
+  TrackingLayer: class {
+    count = 0
+    sync = cesium.trackingSync
+    clear = cesium.trackingClear
+  },
+}))
 vi.mock('./spaceSky', () => ({ createEnhancedSkyBox: cesium.enhanceSky }))
 vi.mock('./geographyLayer', () => ({ createGeographyLayer: cesium.createGeography }))
 vi.mock('./photorealisticShadow', () => ({
@@ -376,5 +384,24 @@ describe('Globe imagery and terrain', () => {
     expect(cesium.viewer.scene.globe.show).toBe(true)
     expect(screen.getByLabelText('Interactive 3D Earth'))
       .toHaveAttribute('data-rendering-mode', 'terrain')
+  })
+  it('passes moving telemetry only to tracking modes and clears it in Explore', () => {
+    const record = {
+      object_id: 'SAT-001', object_type: 'satellite' as const,
+      timestamp: '2026-12-29T12:00:00Z', latitude: 43, longitude: -79,
+      altitude_m: 550_000, speed_mps: 7600, heading_deg: 90,
+    }
+    const { rerender, unmount } = render(<Globe isExploreMode telemetry={[record]} />)
+    expect(cesium.trackingSync).toHaveBeenLastCalledWith([])
+    rerender(<Globe isExploreMode={false} telemetry={[record]} />)
+    expect(cesium.trackingSync).toHaveBeenLastCalledWith([record])
+    const moved = { ...record, latitude: 44 }
+    rerender(<Globe isExploreMode={false} telemetry={[moved]} />)
+    expect(cesium.trackingSync).toHaveBeenLastCalledWith([moved])
+    rerender(<Globe isExploreMode telemetry={[moved]} />)
+    expect(cesium.trackingClear).toHaveBeenCalled()
+    expect(cesium.trackingSync).toHaveBeenLastCalledWith([])
+    unmount()
+    expect(cesium.trackingClear).toHaveBeenCalled()
   })
 })

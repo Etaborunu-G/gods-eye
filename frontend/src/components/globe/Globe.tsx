@@ -19,6 +19,8 @@ import {
 } from 'cesium'
 
 import './Globe.css'
+import { TrackingLayer } from './trackingLayer'
+import type { Telemetry } from '../../telemetry/model'
 import { createEnhancedSkyBox } from './spaceSky'
 import { createGeographyLayer } from './geographyLayer'
 import { mapDetailOpacity } from './mapDetailVisibility'
@@ -41,9 +43,15 @@ function getIonToken(): string | undefined {
   return token
 }
 
-export default function Globe({ isExploreMode = true }: { isExploreMode?: boolean }) {
+const EMPTY_TELEMETRY: readonly Telemetry[] = []
+
+export default function Globe({
+  isExploreMode = true,
+  telemetry = EMPTY_TELEMETRY,
+}: { isExploreMode?: boolean; telemetry?: readonly Telemetry[] }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
+  const trackingLayerRef = useRef<TrackingLayer | null>(null)
   const tilesetRef = useRef<Cesium3DTileset | null>(null)
   const photorealisticShadowRef = useRef<CustomShader | null>(null)
   const geographyRef = useRef<CustomDataSource | null>(null)
@@ -98,6 +106,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
       })
 
       viewerRef.current = viewer
+      trackingLayerRef.current = new TrackingLayer(viewer.entities)
 
       // Sharpen the rendered scene on high-density displays without using
       // the full native resolution of every high-DPI mobile screen.
@@ -236,12 +245,15 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
         viewer.destroy()
       }
 
+      trackingLayerRef.current = null
       viewerRef.current = null
       setError('Unable to initialize the 3D globe.')
     }
 
     return () => {
       disposed = true
+      if (viewer && !viewer.isDestroyed()) trackingLayerRef.current?.clear()
+      trackingLayerRef.current = null
       removePreUpdate?.()
       const shadow = photorealisticShadowRef.current
       photorealisticShadowRef.current = null
@@ -264,6 +276,7 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
   // the separate tracking globe must never be rendered together.
   useLayoutEffect(() => {
     exploreModeRef.current = isExploreMode
+    if (isExploreMode) trackingLayerRef.current?.clear()
     const viewer = viewerRef.current
     const tileset = tilesetRef.current
     if (!viewer || viewer.isDestroyed() || !viewer.scene.globe) return
@@ -288,6 +301,16 @@ export default function Globe({ isExploreMode = true }: { isExploreMode?: boolea
     }
     viewer.scene.requestRender()
   }, [isExploreMode])
+
+  // Only the tracking layer changes with telemetry. Never show tracking
+  // objects on the Google photorealistic Explore surface.
+  useEffect(() => {
+    const viewer = viewerRef.current
+    const layer = trackingLayerRef.current
+    if (!viewer || viewer.isDestroyed() || !layer) return
+    if (layer.sync(isExploreMode ? EMPTY_TELEMETRY : telemetry)) viewer.scene.requestRender()
+    if (containerRef.current) containerRef.current.dataset.trackedObjectCount = String(layer.count)
+  }, [isExploreMode, telemetry])
 
   useEffect(() => {
     // Explicit opt-in protects the owner's Cesium ion usage quota.

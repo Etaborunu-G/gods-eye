@@ -78,12 +78,16 @@ def create_app(
 
     app.state.telemetry = TelemetryStore()
 
+    app.state.allowed_origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+    ]
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-        ],
+        allow_origins=app.state.allowed_origins,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
     )

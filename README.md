@@ -58,12 +58,12 @@ React, TypeScript, CesiumJS, Python, FastAPI, C++20/23, Boost.Asio, SGP4, Postgr
 
 **M0 — Foundation**
 
-1. Repository and security baseline
-2. Frontend scaffold
-3. Backend scaffold
-4. C++/CMake spacecraft scaffold
-5. Tests and continuous integration
-6. Release `v0.0.1`
+1. M0.1–M0.3: Repository, responsive frontend and FastAPI foundations.
+2. M0.4: C++ telemetry generator (testing utility).
+3. M0.5: Versioned UDP protocol and Python receiver.
+4. M0.6: Cesium globe, REST/WebSocket connection and simulated-object visualization.
+5. M0.7: Foundation release verification and `v0.0.1`.
+6. M1: Complete Earth exploration, including coordinate HUD and mobile verification.
 
 ## Public repository security
 
@@ -154,14 +154,16 @@ and [Cesium ion plan quotas](https://cesium.com/platform/cesium-ion/pricing).
 
 ## Status
 
-God's Eye is currently in its foundation stage. Functional tracking features begin after M0.
+God's Eye is in its foundation stage. The local prototype displays synthetic
+telemetry, not actual satellite positions, flight traffic or vessel locations.
+Real-world tracking and the dedicated spacecraft simulator are later milestones.
 
 
 ## Telemetry Pipeline
 
 God's Eye includes a functional cross-language
 telemetry pipeline connecting a C++20 simulator
-to a Python FastAPI backend.
+to a Python FastAPI backend and React/Cesium globe.
 
 The simulator generates satellite, aircraft,
 and maritime telemetry and transmits it using
@@ -177,11 +179,14 @@ a custom versioned binary protocol over UDP.
 - Timestamp-based telemetry consistency.
 - Thread-safe in-memory telemetry storage.
 - REST API retrieval and filtering.
+- Read-only WebSocket snapshots at one-second intervals.
+- Automatic reconnection, validation and 15-second stale-object expiry in React.
+- Mode-specific moving Cesium markers (Explore remains neutral).
 - Automated cross-language integration testing.
 
 ### Testing
 
-- 84 Python tests.
+- Python REST, WebSocket, UDP, protocol and cross-language tests.
 - 4 C++ test suites.
 - Frontend component and globe fallback tests.
 - Automated GitHub Actions workflows.

@@ -1,7 +1,8 @@
 
+import asyncio
 from threading import Lock
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
 from app.models.telemetry import ObjectType, Telemetry
 
@@ -17,6 +18,10 @@ class TelemetryStore:
     def __init__(self):
         self.records: dict[str, Telemetry] = {}
         self.lock = Lock()
+
+    def snapshot(self) -> list[Telemetry]:
+        with self.lock:
+            return sorted(self.records.values(), key=lambda item: item.object_id)
 
     def upsert(self, payload: Telemetry) -> Telemetry:
         with self.lock:
@@ -63,11 +68,7 @@ def list_telemetry(
 ):
     store = request.app.state.telemetry
 
-    with store.lock:
-        records = sorted(
-            store.records.values(),
-            key=lambda item: item.object_id,
-        )
+    records = store.snapshot()
 
     return [
         item
@@ -91,3 +92,56 @@ def get_telemetry(object_id: str, request: Request):
         )
 
     return record
+
+
+# A bounded, read-only stream of authoritative latest-state snapshots.
+# A fixed interval coalesces UDP bursts, avoids a queue per client and
+# doubles as a heartbeat even when no simulator is running.
+STREAM_INTERVAL_SECONDS = 1.0
+STREAM_SEND_TIMEOUT_SECONDS = 5.0
+
+
+@router.websocket("/stream")
+async def stream_telemetry(websocket: WebSocket):
+    # CORS middleware does not validate WebSocket origins. Permit the
+    # same local browser origins as the REST API; non-browser clients
+    # may omit Origin. The prototype server must remain loopback-only.
+    origin = websocket.headers.get("origin")
+    if origin is not None and origin not in websocket.app.state.allowed_origins:
+        await websocket.close(code=1008)
+        return
+
+    await websocket.accept()
+    store = websocket.app.state.telemetry
+
+    try:
+        while True:
+            snapshot = store.snapshot()
+            await asyncio.wait_for(
+                websocket.send_json({
+                    "type": "snapshot",
+                    "records": [record.model_dump(mode="json") for record in snapshot],
+                }),
+                timeout=STREAM_SEND_TIMEOUT_SECONDS,
+            )
+
+            try:
+                message = await asyncio.wait_for(
+                    websocket.receive(),
+                    timeout=STREAM_INTERVAL_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                continue
+
+            if message["type"] == "websocket.disconnect":
+                return
+
+            # The stream is server-to-client only. Ingestion stays on the
+            # existing UDP/HTTP endpoints, not on this WebSocket.
+            await websocket.close(code=1008)
+            return
+
+    except (WebSocketDisconnect, OSError):
+        return
+    except asyncio.TimeoutError:
+        await websocket.close(code=1011)
