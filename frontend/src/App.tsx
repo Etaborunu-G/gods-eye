@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import Globe from './components/globe/Globe'
+import type { MapCenterCoordinates } from './components/globe/mapCenterCoordinates';
 import { useTelemetry } from './telemetry/useTelemetry';
 import { visibleTelemetry } from './telemetry/model';
 const modes = ["Explore", "Space", "Flights", "Marine"] as const;
@@ -15,6 +16,7 @@ function App() {
     useState<(typeof modes)[number]>("Explore");
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const [coordinates, setCoordinates] = useState<MapCenterCoordinates | null>(null);
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const { records, status } = useTelemetry();
   const visibleRecords = useMemo(
@@ -153,19 +155,19 @@ function App() {
       </header>
 
       <section className="globe-placeholder" aria-label="3D Earth viewport">
-        <Globe isExploreMode={activeMode === "Explore"} telemetry={visibleRecords} />
+        <Globe isExploreMode={activeMode === "Explore"} telemetry={visibleRecords} onCoordinatesChange={setCoordinates} />
 
-        <div className="coordinate-hud glass">
+        <div className="coordinate-hud glass" role="group" aria-label="Map center coordinates" title="WGS84 coordinates at the center of the view">
           <div className="hud-value">
             <span>LAT</span>
-            <strong>--.----°</strong>
+            <strong>{coordinates?.latitude ?? "--.----°"}</strong>
           </div>
 
           <div className="hud-divider" />
 
           <div className="hud-value">
             <span>LON</span>
-            <strong>---.----°</strong>
+            <strong>{coordinates?.longitude ?? "---.----°"}</strong>
           </div>
         </div>
 

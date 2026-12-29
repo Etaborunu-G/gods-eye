@@ -19,6 +19,7 @@ import {
 } from 'cesium'
 
 import './Globe.css'
+import { readMapCenter, type MapCenterCoordinates } from './mapCenterCoordinates'
 import { TrackingLayer } from './trackingLayer'
 import type { Telemetry } from '../../telemetry/model'
 import { createEnhancedSkyBox } from './spaceSky'
@@ -48,9 +49,18 @@ const EMPTY_TELEMETRY: readonly Telemetry[] = []
 export default function Globe({
   isExploreMode = true,
   telemetry = EMPTY_TELEMETRY,
-}: { isExploreMode?: boolean; telemetry?: readonly Telemetry[] }) {
+  onCoordinatesChange,
+}: {
+  isExploreMode?: boolean
+  telemetry?: readonly Telemetry[]
+  onCoordinatesChange?: (coordinates: MapCenterCoordinates | null) => void
+}) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
+  const coordinatesCallback = useRef(onCoordinatesChange)
+  useLayoutEffect(() => {
+    coordinatesCallback.current = onCoordinatesChange
+  }, [onCoordinatesChange])
   const trackingLayerRef = useRef<TrackingLayer | null>(null)
   const tilesetRef = useRef<Cesium3DTileset | null>(null)
   const photorealisticShadowRef = useRef<CustomShader | null>(null)
@@ -74,6 +84,7 @@ export default function Globe({
     let viewer: Viewer | undefined
     let disposed = false
     let removePreUpdate: (() => void) | undefined
+    let removePostRender: (() => void) | undefined
 
     try {
       // Start with bundled imagery and an ellipsoid so Earth remains
@@ -191,6 +202,19 @@ export default function Globe({
       updateOrbit()
       removePreUpdate = scene.preUpdate.addEventListener(updateOrbit)
 
+      // A rendered frame follows camera navigation and viewport resizing.
+      // Publish only changes at the HUD's displayed precision.
+      let lastCoordinates: MapCenterCoordinates | null | undefined
+      removePostRender = scene.postRender.addEventListener(() => {
+        if (!isActive() || !coordinatesCallback.current) return
+        const coordinates = readMapCenter(activeViewer.camera, scene.canvas)
+        if (lastCoordinates !== undefined &&
+            lastCoordinates?.latitude === coordinates?.latitude &&
+            lastCoordinates?.longitude === coordinates?.longitude) return
+        lastCoordinates = coordinates
+        coordinatesCallback.current(coordinates)
+      })
+
       // Map details are independent of imagery credentials and remain
       // separate from the Google photorealistic tileset.
       try {
@@ -254,6 +278,7 @@ export default function Globe({
       disposed = true
       if (viewer && !viewer.isDestroyed()) trackingLayerRef.current?.clear()
       trackingLayerRef.current = null
+      removePostRender?.()
       removePreUpdate?.()
       const shadow = photorealisticShadowRef.current
       photorealisticShadowRef.current = null

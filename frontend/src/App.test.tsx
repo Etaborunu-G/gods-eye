@@ -2,6 +2,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   render,
+  act,
   screen,
   fireEvent,
   within,
@@ -11,18 +12,22 @@ import "@testing-library/jest-dom/vitest";
 import App from "./App";
 import type { ConnectionStatus } from "./telemetry/useTelemetry";
 import type { Telemetry } from "./telemetry/model";
+import type { MapCenterCoordinates } from "./components/globe/mapCenterCoordinates";
 
 const feed = vi.hoisted(() => ({
   status: "connecting" as ConnectionStatus,
   records: [] as Telemetry[],
+  coordinatesCallback: undefined as ((coordinates: MapCenterCoordinates | null) => void) | undefined,
 }));
 vi.mock("./telemetry/useTelemetry", () => ({useTelemetry: () => feed}));
 
 // Shell tests exercise navigation and menus, not WebGL rendering.
 // Globe.test.tsx separately covers Cesium initialization and fallback behavior.
 vi.mock("./components/globe/Globe", () => ({
-  default: ({telemetry}: {telemetry: Telemetry[]}) =>
-    <div aria-label="Interactive 3D Earth" data-objects={telemetry.map(record => record.object_id).join(",")} />,
+  default: ({telemetry, onCoordinatesChange}: {telemetry: Telemetry[]; onCoordinatesChange: (coordinates: MapCenterCoordinates | null) => void}) => {
+    feed.coordinatesCallback = onCoordinatesChange;
+    return <div aria-label="Interactive 3D Earth" data-objects={telemetry.map(record => record.object_id).join(",")} />;
+  },
 }));
 
 // Ensure each test starts with a clean DOM.
@@ -198,5 +203,15 @@ describe("God's Eye Application", () => {
     rerender(<App />);
     expect(screen.getByRole("status")).toHaveTextContent("RECONNECTING");
     expect(globe).toHaveAttribute("data-objects", "");
+  });
+  it("updates the existing coordinate HUD and clears it when the view misses Earth", () => {
+    render(<App />);
+    const hud = screen.getByRole("group", {name: "Map center coordinates"});
+    expect(hud).toHaveTextContent("--.----°");
+    act(() => feed.coordinatesCallback?.({latitude: "20.0000°", longitude: "-30.0000°"}));
+    expect(hud).toHaveTextContent("20.0000°");
+    expect(hud).toHaveTextContent("-30.0000°");
+    act(() => feed.coordinatesCallback?.(null));
+    expect(hud).toHaveTextContent("---.----°");
   });
 });
